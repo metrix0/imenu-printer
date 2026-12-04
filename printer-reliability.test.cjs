@@ -903,12 +903,13 @@ test('cash change moves to the payment footer in Windows, ESC/POS and portable o
         assert.match(output, /Sem cebola/)
         assert.match(output, /Sem gelo/)
         assert.doesNotMatch(output, /OBS: Troco/)
-        assert.equal((output.match(/Troco para:/g) || []).length, 1)
-        assert.equal((output.match(/Troco a devolver:/g) || []).length, 1)
-        assert.ok(output.indexOf('TOTAL') < output.indexOf('Troco para:'))
-        assert.ok(output.indexOf('Dinheiro') < output.indexOf('Troco para:'))
-        assert.match(output, /R\$ 100,00/)
-        assert.match(output, /R\$ 10,60/)
+        const changeLine = 'Troco: R$10,60 (para R$100,00)'
+        assert.equal((output.match(/Troco:/g) || []).length, 1)
+        assert.doesNotMatch(output, /Troco para:|Troco a devolver:/)
+        assert.ok(output.indexOf('TOTAL') < output.indexOf(changeLine))
+        assert.ok(output.indexOf('Dinheiro') < output.indexOf(changeLine))
+        assert.ok(output.includes(changeLine))
+        assert.ok(changeLine.length <= 31, 'fits the standard 58 mm portable receipt')
     }
     assert.equal(JSON.stringify(data), before)
 })
@@ -920,11 +921,11 @@ test('cash change follows each copy payment visibility independently of observat
         RECEIPT_2_SHOW_PAYMENT: false, RECEIPT_2_SHOW_OBSERVATIONS: true }
     const first = (await context.buildReceipt(null, 'o1', config, 1, data)).html
     const second = (await context.buildReceipt(null, 'o1', config, 2, data)).html
-    assert.match(first, /Troco a devolver:/)
+    assert.ok(first.includes('Troco: R$10,60 (para R$100,00)'))
     assert.doesNotMatch(first, /Sem cebola/)
     assert.match(second, /Sem cebola/)
     assert.match(second, /Troco para: R\$ 100/)
-    assert.doesNotMatch(second, /Troco a devolver:/)
+    assert.doesNotMatch(second, /Troco:/)
 })
 
 test('noncash, malformed, insufficient and conflicting change notes remain observations', async t => {
@@ -939,7 +940,7 @@ test('noncash, malformed, insufficient and conflicting change notes remain obser
         const data = cashChangeOrder(notes, method)
         const { html } = await context.buildReceipt(null, 'o1', driverConfig, 1, data)
         for (const note of notes) assert.ok(html.includes(note), note)
-        assert.doesNotMatch(html, /Troco a devolver:/)
+        assert.doesNotMatch(html, /Troco:/)
     }
 })
 

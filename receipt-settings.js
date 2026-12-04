@@ -410,8 +410,7 @@
                 ),
                 textClass
             )
-            line(receiptRow('Troco para:', 'R$ 50,00', previewRowWidth(settings.TEXT_SIZE, selectedPaperColumns)), textClass)
-            line(receiptRow('Troco a devolver:', 'R$ 4,00', previewRowWidth(settings.TEXT_SIZE, selectedPaperColumns)), textClass)
+            line('Troco: R$4,00 (para R$50,00)', textClass)
         }
 
         if (settings.FOOTER_TEXT || settings.SHOW_ORDER_TIME) {

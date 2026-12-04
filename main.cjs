@@ -2419,9 +2419,9 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
             receiptTextWidth(textSize, paperColumns)
         )
         if (cashChange.tenderedCents !== null) {
-            const width = receiptTextWidth(textSize, paperColumns)
-            text += receiptRow('Troco para:', money(cashChange.tenderedCents), width)
-            text += receiptRow('Troco a devolver:', money(cashChange.tenderedCents - total), width)
+            const change = money(cashChange.tenderedCents - total).replace('R$ ', 'R$')
+            const tendered = money(cashChange.tenderedCents).replace('R$ ', 'R$')
+            text += `Troco: ${change} (para ${tendered})\n`
         }
         text += ESC.normalSize
     }
@@ -3243,6 +3243,5 @@ ipcMain.handle('auth:logout', async () => {
 
     return { ok: true }
 })
-
 
 
