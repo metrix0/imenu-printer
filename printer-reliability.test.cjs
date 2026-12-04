@@ -880,3 +880,75 @@ test('portable ESC/POS preserves the configured gaps between sections', async t 
 
 
 
+
+function cashChangeOrder(observations, payment_method = 'dinheiro') {
+    return {
+        order: { display_id: 122, created_at: '2026-12-03T20:28:00Z', subtotal_cents: 8940,
+            total_cents: 8940, payment_method, is_delivery: 'entrega' },
+        items: observations.map((observation, index) => ({ id: 'item-' + index,
+            quantity: 1, name: 'Lanche', total_cents: 8940, observation })),
+        subitems: [],
+    }
+}
+
+test('cash change moves to the payment footer in Windows, ESC/POS and portable output', async t => {
+    const { context } = main(t)
+    const data = cashChangeOrder(['Sem cebola\nTroco para: R$ 100', 'Troco para: R$ 100,00\nSem gelo'])
+    const before = JSON.stringify(data)
+    const config = { ...driverConfig, RECEIPT_PAPER_WIDTH: '58' }
+    const windows = await context.buildReceipt(null, 'o1', config, 1, data)
+    const raw = await context.buildReceipt(null, 'o1', { ...config, PRINTER_RENDER_MODE: 'escpos', PRINTER_NAME: 'Generic' }, 1, data, false)
+    const portable = await context.buildReceipt(null, 'o1', { ...config, PRINTER_RENDER_MODE: 'escpos', PRINTER_NAME: 'Lintian' }, 1, data, true)
+    for (const output of [windows.html, raw, decodePortableReceipt(portable).lines.map(line => line.text).join('\n')]) {
+        assert.match(output, /Sem cebola/)
+        assert.match(output, /Sem gelo/)
+        assert.doesNotMatch(output, /OBS: Troco/)
+        assert.equal((output.match(/Troco para:/g) || []).length, 1)
+        assert.equal((output.match(/Troco a devolver:/g) || []).length, 1)
+        assert.ok(output.indexOf('TOTAL') < output.indexOf('Troco para:'))
+        assert.ok(output.indexOf('Dinheiro') < output.indexOf('Troco para:'))
+        assert.match(output, /R\$ 100,00/)
+        assert.match(output, /R\$ 10,60/)
+    }
+    assert.equal(JSON.stringify(data), before)
+})
+
+test('cash change follows each copy payment visibility independently of observations', async t => {
+    const { context } = main(t)
+    const data = cashChangeOrder(['Sem cebola\nTroco para: R$ 100'])
+    const config = { ...driverConfig, RECEIPT_SHOW_OBSERVATIONS: false,
+        RECEIPT_2_SHOW_PAYMENT: false, RECEIPT_2_SHOW_OBSERVATIONS: true }
+    const first = (await context.buildReceipt(null, 'o1', config, 1, data)).html
+    const second = (await context.buildReceipt(null, 'o1', config, 2, data)).html
+    assert.match(first, /Troco a devolver:/)
+    assert.doesNotMatch(first, /Sem cebola/)
+    assert.match(second, /Sem cebola/)
+    assert.match(second, /Troco para: R\$ 100/)
+    assert.doesNotMatch(second, /Troco a devolver:/)
+})
+
+test('noncash, malformed, insufficient and conflicting change notes remain observations', async t => {
+    const { context } = main(t)
+    for (const [notes, method] of [
+        [['Troco para: R$ 100'], 'pix'],
+        [['Troco para: R$ .'], 'dinheiro'],
+        [['Troco para: R$ 50'], 'dinheiro'],
+        [['Troco para: R$ 100', 'Troco para: R$ 200'], 'dinheiro'],
+        [['Sem cebola; Troco para: R$ 100'], 'dinheiro'],
+    ]) {
+        const data = cashChangeOrder(notes, method)
+        const { html } = await context.buildReceipt(null, 'o1', driverConfig, 1, data)
+        for (const note of notes) assert.ok(html.includes(note), note)
+        assert.doesNotMatch(html, /Troco a devolver:/)
+    }
+})
+
+test('cash change handles Brazilian thousands, decimal dots and exact cash amounts', t => {
+    const { context } = main(t)
+    for (const [amount, expected] of [['1.000,50', 100050], ['100.25', 10025], ['89,40', 8940]]) {
+        const item = { observation: 'Troco para: R$ ' + amount }
+        const result = context.extractReceiptCashChange([item], 8940)
+        assert.equal(result.tenderedCents, expected)
+        assert.equal(result.observations.get(item), '')
+    }
+})

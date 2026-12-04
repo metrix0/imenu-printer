@@ -404,12 +404,14 @@
         if (settings.SHOW_PAYMENT) {
             line(
                 receiptRow(
-                    'Pix',
+                    'Dinheiro',
                     'R$ 46,00',
                     previewRowWidth(settings.TEXT_SIZE, selectedPaperColumns)
                 ),
                 textClass
             )
+            line(receiptRow('Troco para:', 'R$ 50,00', previewRowWidth(settings.TEXT_SIZE, selectedPaperColumns)), textClass)
+            line(receiptRow('Troco a devolver:', 'R$ 4,00', previewRowWidth(settings.TEXT_SIZE, selectedPaperColumns)), textClass)
         }
 
         if (settings.FOOTER_TEXT || settings.SHOW_ORDER_TIME) {
@@ -812,4 +814,3 @@
 
     mount().catch(() => {})
 })()
-

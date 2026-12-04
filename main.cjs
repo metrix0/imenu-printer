@@ -1932,6 +1932,46 @@ function numericCents(value, fallback = 0) {
     return Number.isFinite(numeric) ? Math.round(numeric) : fallback
 }
 
+// Only move a complete, unambiguous cash-change instruction. The stored
+// item observations remain untouched, including malformed or conflicting notes.
+function extractReceiptCashChange(items, totalCents) {
+    const amounts = new Set()
+    const observations = new Map()
+
+    if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
+        return { tenderedCents: null, observations }
+    }
+
+    for (const item of items) {
+        if (typeof item.observation !== 'string') continue
+        const remaining = []
+        let found = false
+        for (const line of item.observation.split(/\r?\n/)) {
+            const match = /^[ \t]*Troco[ \t]+para[ \t]*:[ \t]*(?:R\$[ \t]*)?([^\r\n]+?)[ \t]*$/i.exec(line)
+            if (!match) {
+                remaining.push(line)
+                continue
+            }
+            const amount = match[1].trim()
+            const hasThousands = /^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(amount)
+            const isDecimal = /^\d+(?:[,.]\d{1,2})?$/.test(amount)
+            if (!hasThousands && !isDecimal) return { tenderedCents: null, observations: new Map() }
+            const normalized = hasThousands ? amount.replace(/\./g, '') : amount
+            const cents = Math.round(Number(normalized.replace(',', '.')) * 100)
+            if (!Number.isSafeInteger(cents) || cents < totalCents || cents <= 0) {
+                return { tenderedCents: null, observations: new Map() }
+            }
+            amounts.add(cents)
+            found = true
+        }
+        if (found) observations.set(item, remaining.join('\n').trim())
+    }
+
+    return amounts.size === 1
+        ? { tenderedCents: [...amounts][0], observations }
+        : { tenderedCents: null, observations: new Map() }
+}
+
 function receiptRow(
     left,
     right,
@@ -2207,6 +2247,19 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
         })
         : null
     const receiptItems = items || []
+    const subtotal = numericCents(order.subtotal_cents)
+    const delivery = pickup || tableOrder ? 0 : numericCents(order.delivery_cents)
+    const storedDiscount = numericCents(order.coupon_discount_cents)
+    const discount = storedDiscount > 0
+        ? storedDiscount
+        : Math.max(subtotal + delivery - numericCents(order.total_cents), 0)
+    const total = numericCents(
+        order.total_cents,
+        subtotal + delivery - discount
+    )
+    const cashChange = showPayment && !tableOrder && order.payment_method === 'dinheiro'
+        ? extractReceiptCashChange(receiptItems, total)
+        : { tenderedCents: null, observations: new Map() }
     let text = printerStart()
 
     if (receiptTitle) {
@@ -2302,26 +2355,16 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
             text += ESC.normalSize
         }
 
-        if (showObservations && item.observation) {
+        const observation = cashChange.observations.get(item) ?? item.observation
+        if (showObservations && observation) {
             text += ESC.boldOn + receiptTextSizeCommand(textSize)
-            text += `   OBS: ${item.observation}\n`
+            text += `   OBS: ${observation}\n`
             text += ESC.normalSize + ESC.boldOff
         }
     }
 
     text += `${separator}\n`
     text += sectionGap
-
-    const subtotal = numericCents(order.subtotal_cents)
-    const delivery = pickup || tableOrder ? 0 : numericCents(order.delivery_cents)
-    const storedDiscount = numericCents(order.coupon_discount_cents)
-    const discount = storedDiscount > 0
-        ? storedDiscount
-        : Math.max(subtotal + delivery - numericCents(order.total_cents), 0)
-    const total = numericCents(
-        order.total_cents,
-        subtotal + delivery - discount
-    )
 
     if (showTotals) {
         text += receiptTextSizeCommand(textSize)
@@ -2375,6 +2418,11 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
             money(total),
             receiptTextWidth(textSize, paperColumns)
         )
+        if (cashChange.tenderedCents !== null) {
+            const width = receiptTextWidth(textSize, paperColumns)
+            text += receiptRow('Troco para:', money(cashChange.tenderedCents), width)
+            text += receiptRow('Troco a devolver:', money(cashChange.tenderedCents - total), width)
+        }
         text += ESC.normalSize
     }
 
@@ -3195,7 +3243,6 @@ ipcMain.handle('auth:logout', async () => {
 
     return { ok: true }
 })
-
 
 
 
