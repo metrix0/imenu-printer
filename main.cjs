@@ -781,23 +781,41 @@ function listAccounts() {
         id: config.RESTAURANT_ID,
         name: config.RESTAURANT_NAME,
         email: config.LOGGED_IN_EMAIL,
-        avatar: config.RESTAURANT_LOGO_URL,
+        avatar: config.RESTAURANT_AVATAR_DATA || config.RESTAURANT_LOGO_URL,
         expired: expiredAccounts.has(config.RESTAURANT_ID),
     }))
 }
 
 async function loadAccountAvatar(restaurantId) {
-    const config = readProfiles().accounts[restaurantId]?.config
-    if (!config || Object.hasOwn(config, 'RESTAURANT_LOGO_URL') || expiredAccounts.has(restaurantId)) return
-    const { data, error } = await getSupabase(restaurantId).from('restaurants')
-        .select('logo_url').eq('id', restaurantId).single()
+    const account = readProfiles().accounts[restaurantId]
+    if (!account?.connected || expiredAccounts.has(restaurantId)) return
+    const config = account.config
+    if (Date.now() - (config.RESTAURANT_AVATAR_CHECKED_AT || 0) < 24 * 60 * 60 * 1000) return
+
+    const client = getSupabase(restaurantId)
+    const { data, error } = await withTimeout(client.from('restaurants')
+        .select('logo_url').eq('id', restaurantId).single(), 4000, 'Logo indisponível.')
     if (error || !data) return
-    const profiles = readProfiles()
-    const account = profiles.accounts[restaurantId]
-    if (account?.connected && !Object.hasOwn(account.config, 'RESTAURANT_LOGO_URL')) {
-        account.config.RESTAURANT_LOGO_URL = data.logo_url || ''
-        saveProfiles(profiles)
+
+    const source = data.logo_url || ''
+    let avatar = config.RESTAURANT_AVATAR_SOURCE === source ? config.RESTAURANT_AVATAR_DATA || '' : ''
+    if (source && !avatar && !/^https:\/\//i.test(source)) {
+        const { data: image, error: downloadError } = await withTimeout(
+            client.storage.from('restaurant-logos').download(source), 4000, 'Logo indisponível.')
+        if (downloadError || !image || image.size > 2 * 1024 * 1024 ||
+            !/^image\/(webp|png|jpeg|gif)$/i.test(image.type)) return
+        avatar = 'data:' + image.type.toLowerCase() + ';base64,' + Buffer.from(await image.arrayBuffer()).toString('base64')
     }
+
+    const profiles = readProfiles()
+    const latest = profiles.accounts[restaurantId]
+    if (!latest?.connected || expiredAccounts.has(restaurantId) ||
+        latest.config.RESTAURANT_LOGO_URL !== config.RESTAURANT_LOGO_URL) return
+    latest.config.RESTAURANT_LOGO_URL = source || (/^https:\/\//i.test(config.RESTAURANT_LOGO_URL || '') ? config.RESTAURANT_LOGO_URL : '')
+    latest.config.RESTAURANT_AVATAR_SOURCE = source
+    latest.config.RESTAURANT_AVATAR_DATA = avatar
+    latest.config.RESTAURANT_AVATAR_CHECKED_AT = Date.now()
+    saveProfiles(profiles)
 }
 
 function requireNewLogin(restaurantId) {
@@ -2807,6 +2825,8 @@ async function saveRestaurantForUser(supabase, session, fallbackEmail = '') {
         RESTAURANT_ID: restaurant.id,
         RESTAURANT_NAME: restaurant.name || '',
         RESTAURANT_LOGO_URL: restaurant.logo_url || user.user_metadata?.avatar_url || '',
+        RESTAURANT_AVATAR_DATA: previousConfig?.RESTAURANT_AVATAR_SOURCE === (restaurant.logo_url || '') ? previousConfig.RESTAURANT_AVATAR_DATA || '' : '',
+        RESTAURANT_AVATAR_CHECKED_AT: 0,
         LOGGED_IN_EMAIL: user.email || fallbackEmail,
     }
     profiles.initialSettings = {}
@@ -3242,8 +3262,7 @@ ipcMain.handle('orders:reprint', async (_, orderId, restaurantId, manual) => {
 })
 
 ipcMain.handle('accounts:list', async () => {
-    const id = readProfiles().activeId
-    if (id) await loadAccountAvatar(id).catch(() => {})
+    await Promise.all(listAccounts().map(account => loadAccountAvatar(account.id).catch(() => {})))
     return listAccounts()
 })
 

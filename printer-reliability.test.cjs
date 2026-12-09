@@ -591,6 +591,42 @@ test('switching the sidebar account keeps both queues bound to their own printer
     assert.deepEqual(routes.sort(), ['Balcão', 'Cozinha'])
 })
 
+test('account avatars resolve storage filenames, persist per account and refresh only changed images', async t => {
+    const { context, handlers } = main(t)
+    context.saveConfig({ RESTAURANT_ID: 'store-a', RESTAURANT_LOGO_URL: 'a.webp' })
+    context.saveConfig({ RESTAURANT_ID: 'store-b', RESTAURANT_LOGO_URL: '' })
+    const sources = { 'store-a': 'a.webp', 'store-b': 'b.webp' }
+    let queries = 0
+    const downloads = []
+    context.getSupabase = id => ({
+        from: () => ({ select: () => ({ eq: () => ({ single: async () => {
+            queries++
+            return { data: { logo_url: sources[id] } }
+        } }) }) }),
+        storage: { from: bucket => ({ download: async source => {
+            assert.equal(bucket, 'restaurant-logos')
+            downloads.push(source)
+            return { data: new Blob([source], { type: 'image/webp' }) }
+        } }) },
+    })
+    const accounts = await handlers['accounts:list']()
+    assert.equal(accounts.find(account => account.id === 'store-a').avatar, 'data:image/webp;base64,' + Buffer.from('a.webp').toString('base64'))
+    assert.equal(accounts.find(account => account.id === 'store-b').avatar, 'data:image/webp;base64,' + Buffer.from('b.webp').toString('base64'))
+    await handlers['accounts:list']()
+    assert.equal(queries, 2)
+    assert.deepEqual(downloads.sort(), ['a.webp', 'b.webp'])
+    context.saveConfig({ ...context.readConfig('store-a'), RESTAURANT_AVATAR_CHECKED_AT: 0 })
+    await handlers['accounts:list']()
+    assert.equal(queries, 3)
+    assert.equal(downloads.length, 2)
+    sources['store-a'] = 'new.webp'
+    context.saveConfig({ ...context.readConfig('store-a'), RESTAURANT_AVATAR_CHECKED_AT: 0 })
+    await handlers['accounts:list']()
+    assert.equal(downloads.at(-1), 'new.webp')
+    assert.equal(context.readConfig('store-a').RESTAURANT_AVATAR_SOURCE, 'new.webp')
+    assert.equal(context.readConfig('store-b').RESTAURANT_AVATAR_SOURCE, 'b.webp')
+})
+
 test('manual printing requires claiming the selected order and marks uncertain output failed', async t => {
     const { context } = main(t)
     context.saveConfig({ RESTAURANT_ID: 'store-a', PRINTER_NAME: 'Cozinha' })

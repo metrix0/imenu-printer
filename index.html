@@ -59,9 +59,8 @@
         }
 
         button:focus-visible,
-        input:focus-visible,
-        select:focus-visible,
-        textarea:focus-visible {
+        input[type="checkbox"]:focus-visible,
+        input[type="radio"]:focus-visible {
             outline: 2px solid var(--action);
             outline-offset: 2px;
         }
@@ -1633,7 +1632,7 @@
 
     function renderAccountAvatar(element, name, url) {
         element.textContent = (name || 'Restaurante').trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()
-        if (!/^https:\/\//i.test(url || '')) return
+        if (!/^(https:\/\/|data:image\/(?:webp|png|jpeg|gif);base64,)/i.test(url || '')) return
         const image = document.createElement('img')
         image.alt = ''
         image.referrerPolicy = 'no-referrer'
@@ -1744,7 +1743,7 @@
         document.getElementById('restaurantName').textContent =
             config.RESTAURANT_NAME || 'Restaurante conectado'
         document.getElementById('restaurantEmail').textContent = config.LOGGED_IN_EMAIL || ''
-        renderAccountAvatar(document.getElementById('restaurantAvatar'), config.RESTAURANT_NAME, config.RESTAURANT_LOGO_URL)
+        renderAccountAvatar(document.getElementById('restaurantAvatar'), config.RESTAURANT_NAME, config.RESTAURANT_AVATAR_DATA || config.RESTAURANT_LOGO_URL)
         void renderAccounts().catch(() => {})
         updatePrinterStatus()
         void loadPrintHistory()
