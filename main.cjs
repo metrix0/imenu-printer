@@ -14,6 +14,8 @@ const iconv = require('iconv-lite')
 
 const baseDir = app.getPath('userData')
 const configPath = path.join(baseDir, 'config.json')
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) app.quit()
 
 const PRINTER_CONFIG_URL = process.env.IMENU_PRINTER_CONFIG_URL || 'https://www.imenuapp.com.br/api/printer/config'
 const connectionConfigPath = path.join(baseDir, 'connection-config.json')
@@ -21,7 +23,8 @@ let connectionConfig = null
 let remoteUpdatePolicy = null
 let updateInstallRequested = false
 let activePrintOperations = 0
-let activePrinterCycle = false
+let activePrinterCycles = 0
+let printOutput = Promise.resolve()
 const PRINT_API_URL = process.env.IMENU_PRINTER_API_URL || 'https://www.imenuapp.com.br/api/printer'
 const authSessionPath = path.join(baseDir, 'auth-session.json')
 const GOOGLE_AUTH_CALLBACK_HOST = '127.0.0.1'
@@ -33,12 +36,11 @@ const GOOGLE_AUTH_TIMEOUT_MS = 5 * 60 * 1000
 let win = null
 let tray = null
 let forceQuit = false
-let printerLoopRunning = false
-let stopPrinterLoop = false
-let printerWakeResolve = null
-let printerWakePending = false
-let queueChannel = null
-let authClient = null
+const printerWorkers = new Map()
+const authClients = new Map()
+const expiredAccounts = new Set()
+const manualPrints = new Map()
+let loginInProgress = false
 let googleLoginInProgress = false
 
 const RECEIPT_DEFAULT_PAPER_WIDTH = '58'
@@ -69,7 +71,7 @@ let updateDownloadInProgress = false
 let pendingUpdate = null
 let updateInstallScheduled = false
 const receiptLogoCache = new Map()
-let printerAvailabilityCache = null
+const printerAvailabilityCache = new Map()
 let updateState = {
     status: 'idle',
     currentVersion: app.getVersion(),
@@ -127,9 +129,9 @@ function withTimeout(promise, timeoutMs, message) {
     })
 }
 
-function sendLog(message) {
+function sendLog(message, restaurantId) {
     console.log(message)
-    if (win) win.webContents.send('log', String(message))
+    if (win && !win.isDestroyed()) win.webContents.send('log', String(message), restaurantId)
 }
 
 function isLegacyBuild() {
@@ -291,7 +293,7 @@ async function verifyUpdateChecksum(filePath, digest) {
 }
 
 function installUpdateIfIdle() {
-    if (!updateInstallRequested || activePrintOperations > 0 || activePrinterCycle) return
+    if (!updateInstallRequested || activePrintOperations > 0 || activePrinterCycles > 0) return
     installPendingUpdate()
 }
 
@@ -518,7 +520,7 @@ async function installPendingUpdate() {
         }
     }
 
-    if (activePrinterCycle || activePrintOperations > 0) {
+    if (activePrinterCycles > 0 || activePrintOperations > 0) {
         updateInstallRequested = true
         return {
             ok: false,
@@ -564,7 +566,7 @@ async function installPendingUpdate() {
         return { ok: true, status }
     } catch (error) {
         updateInstallScheduled = false
-        wakePrinter()
+        for (const worker of printerWorkers.values()) wakePrinter(worker)
         return {
             ok: false,
             status: publishUpdateStatus({
@@ -590,11 +592,12 @@ function scheduleUpdateChecks() {
     interval.unref?.()
 }
 
-function readConfig() {
-    const defaults = {
+function configDefaults() {
+    return {
         RESTAURANT_ID: '',
         RESTAURANT_NAME: '',
         LOGGED_IN_EMAIL: '',
+        RESTAURANT_LOGO_URL: '',
 
         PRINTER_MODE: 'bluetooth',
         PRINTER_COM_PORT: '',
@@ -636,112 +639,183 @@ function readConfig() {
         CONNECT_TIMEOUT_MS: 5000,
     }
 
-    if (!fs.existsSync(configPath)) {
-        return defaults
-    }
+}
 
+function readProfiles() {
+    const empty = { activeId: '', accounts: {}, initialSettings: {} }
+    if (!fs.existsSync(configPath)) return empty
     try {
+        const stored = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+        if (stored.accounts && typeof stored.accounts === 'object') return stored
+        if (!stored.RESTAURANT_ID) return { ...empty, initialSettings: stored }
         return {
-            ...defaults,
-            ...JSON.parse(fs.readFileSync(configPath, 'utf8')),
+            ...empty,
+            activeId: stored.RESTAURANT_ID,
+            legacyId: stored.RESTAURANT_ID,
+            accounts: { [stored.RESTAURANT_ID]: { config: stored, connected: true } },
         }
     } catch (error) {
-        sendLog(`Configuração inválida restaurada: ${error.message}`)
-        return defaults
+        console.error('Configuração inválida: ' + error.message)
+        return empty
     }
 }
 
-function saveConfig(config) {
+function readConfig(restaurantId) {
+    const profiles = readProfiles()
+    const id = restaurantId ?? profiles.activeId
+    return {
+        ...configDefaults(),
+        ...(id && Object.hasOwn(profiles.accounts, id)
+            ? profiles.accounts[id].config
+            : profiles.initialSettings),
+    }
+}
+
+function writeJson(filePath, value) {
     fs.mkdirSync(baseDir, { recursive: true })
-    const temporaryPath = configPath + '.tmp'
+    const temporaryPath = filePath + '.tmp'
     try {
-        fs.writeFileSync(temporaryPath, JSON.stringify(config, null, 2))
-        fs.renameSync(temporaryPath, configPath)
+        fs.writeFileSync(temporaryPath, JSON.stringify(value, null, 2), { mode: 0o600 })
+        fs.renameSync(temporaryPath, filePath)
     } finally {
         if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath)
     }
 }
 
-const authStorage = {
-    getItem(key) {
-        try {
-            const stored = JSON.parse(fs.readFileSync(authSessionPath, 'utf8'))
-            if (stored.key !== key) return null
-            if (stored.encrypted) {
-                return safeStorage.decryptString(Buffer.from(stored.value, 'base64'))
-            }
-            return stored.value || null
-        } catch {
-            return null
-        }
-    },
-    setItem(key, value) {
-        fs.mkdirSync(baseDir, { recursive: true })
-        const encrypted = safeStorage.isEncryptionAvailable()
-        const stored = {
-            key,
-            encrypted,
-            value: encrypted
-                ? safeStorage.encryptString(value).toString('base64')
-                : value,
-        }
-        fs.writeFileSync(authSessionPath, JSON.stringify(stored), { mode: 0o600 })
-    },
-    removeItem(key) {
-        try {
-            if (fs.existsSync(authSessionPath)) fs.unlinkSync(authSessionPath)
-        } catch {}
-    },
+function accountSessionPath(restaurantId) {
+    const name = createHash('sha256').update(restaurantId).digest('hex')
+    return path.join(baseDir, 'auth-session-' + name + '.json')
 }
 
-function getSupabase(useServiceRole = false, authOptions = null) {
-    if (useServiceRole) {
-        throw new Error('O acesso privilegiado não está disponível neste aplicativo.')
+function saveProfiles({ legacyId, ...profiles }) {
+    if (legacyId && fs.existsSync(authSessionPath)) {
+        const sessionPath = accountSessionPath(legacyId)
+        if (!fs.existsSync(sessionPath)) fs.copyFileSync(authSessionPath, sessionPath)
     }
-    if (!authOptions && authClient) return authClient
+    writeJson(configPath, profiles)
+    if (legacyId) {
+        try { fs.unlinkSync(authSessionPath) } catch (error) {
+            if (error.code !== 'ENOENT') console.error('Não foi possível remover a sessão antiga: ' + error.message)
+        }
+    }
+}
 
+function saveConfig(config) {
+    const profiles = readProfiles()
+    const id = config.RESTAURANT_ID
+    if (id) {
+        profiles.accounts[id] = { ...profiles.accounts[id], config, connected: true }
+        if (!profiles.activeId) profiles.activeId = id
+    } else {
+        profiles.initialSettings = config
+    }
+    saveProfiles(profiles)
+}
+
+function createAuthStorage(restaurantId) {
+    const sessionPath = accountSessionPath(restaurantId)
+    return {
+        getItem(key) {
+            try {
+                const file = !fs.existsSync(sessionPath) && readProfiles().legacyId === restaurantId
+                    ? authSessionPath : sessionPath
+                const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
+                const legacyKey = stored.key === authStorageKey && key === accountAuthKey(restaurantId)
+                if (stored.key !== key && !legacyKey) return null
+                return stored.encrypted
+                    ? safeStorage.decryptString(Buffer.from(stored.value, 'base64'))
+                    : stored.value || null
+            } catch {
+                return null
+            }
+        },
+        setItem(key, value) {
+            const encrypted = safeStorage.isEncryptionAvailable()
+            writeJson(sessionPath, {
+                key,
+                encrypted,
+                value: encrypted ? safeStorage.encryptString(value).toString('base64') : value,
+            })
+        },
+        removeItem() {
+            for (const file of [sessionPath, ...(readProfiles().legacyId === restaurantId ? [authSessionPath] : [])]) {
+                try { fs.unlinkSync(file) } catch (error) {
+                    if (error.code !== 'ENOENT') throw error
+                }
+            }
+        },
+    }
+}
+
+const authStorageKey = 'sb-mjogdsnxbwhbqcoijrwt-auth-token'
+const accountAuthKey = id => `${authStorageKey}-${id}`
+
+function getSupabase(restaurantId = readConfig().RESTAURANT_ID, authOptions = null) {
+    if (!authOptions && authClients.has(restaurantId)) return authClients.get(restaurantId)
     if (!connectionConfig) throw new Error('Configuração pública da impressora indisponível.')
     const client = createClient(connectionConfig.supabaseUrl, connectionConfig.supabaseAnonKey, {
         auth: {
-            storage: authStorage,
-            storageKey: 'sb-mjogdsnxbwhbqcoijrwt-auth-token',
+            storage: authOptions ? createMemoryAuthStorage() : createAuthStorage(restaurantId),
+            storageKey: restaurantId ? accountAuthKey(restaurantId) : authStorageKey,
             persistSession: true,
-            autoRefreshToken: true,
+            autoRefreshToken: !authOptions,
             detectSessionInUrl: false,
-            ...(authOptions || {}),
+            ...authOptions,
         },
         realtime: { transport: WebSocket },
     })
 
-    if (!authOptions) authClient = client
+    if (!authOptions) authClients.set(restaurantId, client)
     return client
 }
 
-async function isAuthenticated() {
-    const { data: { user }, error } = await getSupabase().auth.getUser()
-    return !error && Boolean(user)
+async function isAuthenticated(restaurantId = readConfig().RESTAURANT_ID) {
+    if (!restaurantId || expiredAccounts.has(restaurantId)) return false
+    const { data: { session } } = await getSupabase(restaurantId).auth.getSession()
+    return Boolean(session)
 }
 
-function requireNewLogin() {
-    stopLoop()
-    if (win && !win.isDestroyed()) {
-        win.webContents.send('auth:required')
+function listAccounts() {
+    const { accounts } = readProfiles()
+    return Object.values(accounts).filter(account => account.connected).map(({ config }) => ({
+        id: config.RESTAURANT_ID,
+        name: config.RESTAURANT_NAME,
+        email: config.LOGGED_IN_EMAIL,
+        avatar: config.RESTAURANT_LOGO_URL,
+        expired: expiredAccounts.has(config.RESTAURANT_ID),
+    }))
+}
+
+async function loadAccountAvatar(restaurantId) {
+    const config = readProfiles().accounts[restaurantId]?.config
+    if (!config || Object.hasOwn(config, 'RESTAURANT_LOGO_URL') || expiredAccounts.has(restaurantId)) return
+    const { data, error } = await getSupabase(restaurantId).from('restaurants')
+        .select('logo_url').eq('id', restaurantId).single()
+    if (error || !data) return
+    const profiles = readProfiles()
+    const account = profiles.accounts[restaurantId]
+    if (account?.connected && !Object.hasOwn(account.config, 'RESTAURANT_LOGO_URL')) {
+        account.config.RESTAURANT_LOGO_URL = data.logo_url || ''
+        saveProfiles(profiles)
     }
 }
 
-async function printerApi(action, payload = {}) {
-    const { data: { session }, error } = await getSupabase().auth.getSession()
+function requireNewLogin(restaurantId) {
+    expiredAccounts.add(restaurantId)
+    stopWorker(restaurantId)
+    if (win && !win.isDestroyed()) win.webContents.send('auth:required', restaurantId)
+}
+
+async function printerApi(action, payload = {}, restaurantId = readConfig().RESTAURANT_ID) {
+    const { data: { session }, error } = await getSupabase(restaurantId).auth.getSession()
+    if (error && (error.status === 0 || error.status >= 500)) throw error
     if (error || !session?.access_token) {
-        requireNewLogin()
+        requireNewLogin(restaurantId)
         throw new Error('Sessão expirada. Faça login novamente.')
     }
 
     const url = new URL(PRINT_API_URL)
-    const body = JSON.stringify({
-        action,
-        restaurant_id: readConfig().RESTAURANT_ID,
-        ...payload,
-    })
+    const body = JSON.stringify({ action, restaurant_id: restaurantId, ...payload })
 
     return await new Promise((resolve, reject) => {
         const request = https.request(url, {
@@ -764,9 +838,7 @@ async function printerApi(action, payload = {}) {
                     return
                 }
 
-                if (response.statusCode === 401 || response.statusCode === 403) {
-                    requireNewLogin()
-                }
+                if (response.statusCode === 401 || response.statusCode === 403) requireNewLogin(restaurantId)
                 if (response.statusCode < 200 || response.statusCode >= 300) {
                     reject(new Error(data.error || `Falha no servidor (HTTP ${response.statusCode}).`))
                     return
@@ -780,33 +852,31 @@ async function printerApi(action, payload = {}) {
     })
 }
 
-function wakePrinter() {
-    printerWakePending = true
-    if (printerWakeResolve) {
-        const wake = printerWakeResolve
-        printerWakeResolve = null
-        wake()
+function wakePrinter(worker) {
+    if (worker) {
+        worker.wakePending = true
+        worker.wake?.()
     }
 }
 
-async function waitForPrinterWake(timeoutMs) {
-    if (printerWakePending) {
-        printerWakePending = false
+async function waitForPrinterWake(worker, timeoutMs, ignoreSignals = false) {
+    if (worker.stopped) return
+    if (worker.wakePending && !ignoreSignals) {
+        worker.wakePending = false
         return
     }
     await new Promise(resolve => {
-        let timeout
-        const wake = () => {
+        const finish = () => {
             clearTimeout(timeout)
+            worker.wake = null
             resolve()
         }
-        printerWakeResolve = wake
-        timeout = setTimeout(() => {
-            if (printerWakeResolve === wake) printerWakeResolve = null
-            resolve()
-        }, timeoutMs)
+        const timeout = setTimeout(finish, timeoutMs)
+        worker.wake = () => {
+            if (worker.stopped || !ignoreSignals) finish()
+        }
     })
-    printerWakePending = false
+    if (!ignoreSignals) worker.wakePending = false
 }
 
 function createMemoryAuthStorage() {
@@ -856,8 +926,7 @@ function isLintianPrinter(...names) {
 function usesPortableEscPos(config) {
     if (isWindowsDriver(config) || normalizeReceiptPaperWidth(config.RECEIPT_PAPER_WIDTH) !== '58') return false
     if (config.PRINTER_MODE === 'usb' && isLintianPrinter(config.PRINTER_NAME)) return true
-    return printerAvailabilityCache?.key === printerRouteKey(config) &&
-        printerAvailabilityCache.portableEscPos
+    return printerAvailabilityCache.get(printerRouteKey(config))?.portableEscPos === true
 }
 
 
@@ -1072,7 +1141,7 @@ function putSavedSelectionFirst(items, savedValue, valueKey, missingItemFactory)
 }
 
 async function detectPrinters() {
-    printerAvailabilityCache = null
+    printerAvailabilityCache.clear()
     const config = readConfig()
     const [detectedWindowsPrinters, serialPorts, pairedBluetooth] = await Promise.all([
         listWindowsPrinters(),
@@ -1140,7 +1209,7 @@ function validatePrinterConfiguration(config) {
 async function checkPrinterAvailability(config) {
     validatePrinterConfiguration(config)
     const key = printerRouteKey(config)
-    if (printerAvailabilityCache?.key === key && Date.now() - printerAvailabilityCache.checkedAt < 15000) return
+    if (Date.now() - (printerAvailabilityCache.get(key)?.checkedAt ?? 0) < 15000) return
     let portableEscPos = false
     if (config.PRINTER_MODE === 'usb') {
         const printers = await listWindowsPrinters()
@@ -1160,7 +1229,7 @@ async function checkPrinterAvailability(config) {
         portableEscPos = isLintianPrinter(selected?.friendlyName, selected?.manufacturer)
     }
     // Do not start a Windows discovery process for every receipt in a backlog.
-    printerAvailabilityCache = { key, checkedAt: Date.now(), portableEscPos }
+    printerAvailabilityCache.set(key, { checkedAt: Date.now(), portableEscPos })
 }
 
 function normalizePrinterText(text) {
@@ -1364,7 +1433,20 @@ function getPrintCopies(config) {
 
 async function printConfiguredCopies(receipts, config) {
     activePrintOperations += 1
+    const previousOutput = printOutput
+    let releaseOutput
+    printOutput = new Promise(resolve => { releaseOutput = resolve })
     try {
+        await previousOutput
+        await sendConfiguredCopies(receipts, config)
+    } finally {
+        releaseOutput()
+        activePrintOperations -= 1
+        installUpdateIfIdle()
+    }
+}
+
+async function sendConfiguredCopies(receipts, config) {
     const copies = getPrintCopies(config)
     const receiptList = Array.isArray(receipts) ? receipts : [receipts]
 
@@ -1387,10 +1469,6 @@ async function printConfiguredCopies(receipts, config) {
         if (copy < copies) {
             await sleep(300)
         }
-    }
-    } finally {
-        activePrintOperations -= 1
-        installUpdateIfIdle()
     }
 }
 function isWindowsDriver(config) {
@@ -1835,70 +1913,85 @@ function printBluetooth(bytes, config) {
     })
 }
 
-async function getNextJob(supabase, config) {
-    const response = await printerApi('next_job')
+async function getNextJob(restaurantId, orderId) {
+    const response = await printerApi('next_job', { order_id: orderId }, restaurantId)
     return response.job
         ? { ...response.job, max_print_attempts: response.max_print_attempts }
         : null
 }
 
-async function claimJob(supabase, id, attempt) {
-    const response = await printerApi('claim_job', { job_id: id, attempt })
+async function claimJob(restaurantId, id, attempt, orderId) {
+    const response = await printerApi('claim_job', { job_id: id, attempt, order_id: orderId }, restaurantId)
     return response.claimed === true
 }
 
-async function updateQueuedJobFailure(supabase, id, attempt, patch) {
+async function updateQueuedJobFailure(restaurantId, id, attempt, patch) {
     await printerApi('queued_failure', {
         job_id: id,
         attempt,
         status: patch.status,
         last_error: patch.last_error,
-    })
+    }, restaurantId)
 }
 
-async function updateJob(supabase, id, patch) {
+async function updateJob(restaurantId, id, patch) {
     await printerApi('update_job', {
         job_id: id,
         status: patch.status,
         last_error: patch.last_error,
-    })
+    }, restaurantId)
 }
 
-async function recoverInterruptedJobs(supabase, config) {
-    const response = await printerApi('recover')
+async function recoverInterruptedJobs(restaurantId) {
+    const response = await printerApi('recover', {}, restaurantId)
     if (response.recovered) {
-        sendLog(`Fila recuperada: ${response.recovered} pedido(s) interrompido(s) liberado(s).`)
+        sendLog(`Fila recuperada: ${response.recovered} pedido(s) interrompido(s) liberado(s).`, restaurantId)
     }
 }
 
-async function getRecentPrintHistory(limit = 50) {
-    if (!readConfig().RESTAURANT_ID) return []
-    const response = await printerApi('history', { limit })
-    return response.history || []
+async function getRecentPrintHistory(restaurantId, limit = 50) {
+    if (!restaurantId) return { history: [] }
+    return await printerApi('history', { limit }, restaurantId)
 }
 
-async function reprintOrder(orderId) {
-    const config = readConfig()
-    if (!config.RESTAURANT_ID) {
-        throw new Error('Faça login antes de reimprimir um pedido.')
+async function reprintOrder(orderId, restaurantId = readConfig().RESTAURANT_ID, manual = false) {
+    if (!restaurantId) throw new Error('Faça login antes de imprimir um pedido.')
+    if (!orderId) throw new Error('Pedido inválido.')
+    if (updateInstallScheduled) throw new Error('Aguarde a atualização do iMenu Impressora.')
+    if (manualPrints.has(restaurantId)) throw new Error('Aguarde a impressão atual terminar.')
+
+    const config = readConfig(restaurantId)
+    const print = (async () => {
+        activePrinterCycles++
+        try {
+            await checkPrinterAvailability(config)
+            if (manual) {
+                await printerWorkers.get(restaurantId)?.ready
+                const job = await getNextJob(restaurantId, orderId)
+                if (!job) throw new Error('Este pedido não está mais aguardando impressão manual.')
+                const receipts = await prepareOrderReceipts(job, config)
+                if (!await claimJob(restaurantId, job.id, 1, orderId)) {
+                    throw new Error('Este pedido não está mais aguardando impressão manual.')
+                }
+                await sendClaimedJob(job, receipts, config, 1, MAX_PRINT_ATTEMPTS)
+            } else {
+                const order = await printerApi('reprint_check', { order_id: orderId }, restaurantId)
+                const receipts = await buildConfiguredReceipts(null, orderId, config)
+                await printConfiguredCopies(receipts, config)
+                sendLog(`Enviado novamente à impressora: #${order.display_id || String(orderId).slice(0, 8)}`, restaurantId)
+            }
+            return { ok: true }
+        } finally {
+            activePrinterCycles--
+            installUpdateIfIdle()
+        }
+    })()
+    manualPrints.set(restaurantId, print)
+    try {
+        return await print
+    } finally {
+        manualPrints.delete(restaurantId)
     }
-    if (!orderId) {
-        throw new Error('Pedido inválido.')
-    }
-
-    await checkPrinterAvailability(config)
-
-    const order = await printerApi('reprint_check', { order_id: orderId })
-    const displayId = order.display_id || String(orderId).slice(0, 8)
-    const copies = getPrintCopies(config)
-
-    sendLog(`Reimprimindo pedido #${displayId}${copies === 2 ? ' (2 vias)' : ''}`)
-
-    const receipts = await buildConfiguredReceipts(null, orderId, config)
-    await printConfiguredCopies(receipts, config)
-
-    sendLog(`Enviado novamente à impressora: #${displayId}${copies === 2 ? ' (2 vias)' : ''}`)
-    return { ok: true }
 }
 
 function printerStart() {
@@ -2217,7 +2310,7 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
     )
     const sectionGap = receiptSectionGap(receiptSpacing)
 
-    const { order, items, subitems } = receiptData || await printerApi('receipt', { order_id: orderId })
+    const { order, items, subitems } = receiptData || await printerApi('receipt', { order_id: orderId }, receiptConfig.RESTAURANT_ID)
 
     const subitemsByOrderItem = {}
 
@@ -2474,7 +2567,7 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
 
 async function buildConfiguredReceipts(supabase, orderId, config) {
     const portableEscPos = usesPortableEscPos(config)
-    const receiptData = await printerApi('receipt', { order_id: orderId })
+    const receiptData = await printerApi('receipt', { order_id: orderId }, config.RESTAURANT_ID)
     const firstReceipt = await buildReceipt(null, orderId, config, 1, receiptData, portableEscPos)
 
     if (getPrintCopies(config) !== 2) {
@@ -2485,217 +2578,182 @@ async function buildConfiguredReceipts(supabase, orderId, config) {
     return [firstReceipt, secondReceipt]
 }
 
-async function startPrinterLoop() {
-    if (printerLoopRunning) {
-        return
-    }
+function prepareOrderReceipts(job, config) {
+    return withTimeout(
+        buildConfiguredReceipts(null, job.order_id, config),
+        RECEIPT_BUILD_TIMEOUT_MS,
+        'Tempo limite ao preparar o pedido para impressão.'
+    )
+}
 
-    const config = readConfig()
-
-    if (!config.RESTAURANT_ID) {
-        sendLog('Aguardando login...')
-        return
-    }
-
-    const supabase = getSupabase()
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) {
-        sendLog('Faça login novamente para conectar a impressora.')
-        requireNewLogin()
-        return
-    }
-
-    if (printerLoopRunning) return
-
-    printerLoopRunning = true
-    stopPrinterLoop = false
-
-    sendLog('Conectado à fila de pedidos.')
-    sendLog(`Modo: ${config.PRINTER_MODE}`)
-    sendLog(`Restaurante: ${config.RESTAURANT_NAME || config.RESTAURANT_ID}`)
-
+async function sendClaimedJob(job, receipts, config, attempt, maxAttempts) {
+    const id = config.RESTAURANT_ID
+    const copies = getPrintCopies(config) === 2 ? ' (2 vias)' : ''
+    sendLog(`Imprimindo pedido: ${job.id} (tentativa ${attempt}/${maxAttempts})${copies}`, id)
     try {
-        await recoverInterruptedJobs(supabase, config)
-    } catch (err) {
-        sendLog(`Erro ao recuperar fila: ${err.message}`)
+        await printConfiguredCopies(receipts, config)
+    } catch (error) {
+        const retryable = error?.printRetryable !== false && attempt < maxAttempts
+        try {
+            await updateJob(id, job.id, { status: retryable ? 'queued' : 'failed', last_error: String(error.message || error) })
+        } catch (statusError) {
+            sendLog(`Erro ao liberar pedido ${job.id}: ${statusError.message}`, id)
+        }
+        throw error
     }
+    try {
+        await updateJob(id, job.id, { status: 'printed', last_error: null })
+    } catch (error) {
+        sendLog(`Enviado à impressora, mas não foi possível confirmar o status do pedido ${job.id}: ${error.message}`, id)
+    }
+    sendLog(`Enviado à impressora: ${job.id}${copies}`, id)
+}
 
-    queueChannel = supabase
-        .channel(`printer-queue-${config.RESTAURANT_ID}`)
+function startPrinterLoop(restaurantId = readConfig().RESTAURANT_ID) {
+    if (!restaurantId || expiredAccounts.has(restaurantId)) return Promise.resolve()
+    if (printerWorkers.has(restaurantId)) return printerWorkers.get(restaurantId).task
+
+    const worker = { stopped: false, wakePending: false, wake: null }
+    worker.ready = new Promise(resolve => { worker.resolveReady = resolve })
+    printerWorkers.set(restaurantId, worker)
+    worker.task = runPrinterQueue(restaurantId, worker)
+        .catch(error => sendLog(`Erro na fila: ${error.message}`, restaurantId))
+        .finally(() => {
+            worker.resolveReady()
+            printerWorkers.delete(restaurantId)
+        })
+    return worker.task
+}
+
+async function runPrinterQueue(restaurantId, worker) {
+    const supabase = getSupabase(restaurantId)
+    while (!worker.stopped) {
+        const { data: { session }, error } = await supabase.auth.getSession()
+        if (session) break
+        if (!error || (error.status > 0 && error.status < 500)) {
+            requireNewLogin(restaurantId)
+            return
+        }
+        await waitForPrinterWake(worker, 60000)
+    }
+    if (worker.stopped) return
+
+    sendLog('Conectado à fila de pedidos.', restaurantId)
+    try {
+        await recoverInterruptedJobs(restaurantId)
+    } catch (error) {
+        sendLog(`Erro ao recuperar fila: ${error.message}`, restaurantId)
+    } finally {
+        worker.resolveReady()
+    }
+    if (worker.stopped) return
+
+    const channel = supabase
+        .channel(`printer-queue-${restaurantId}`)
         .on('postgres_changes', {
             event: '*',
             schema: 'public',
             table: 'printer_queue_signals',
-            filter: `restaurant_id=eq.${config.RESTAURANT_ID}`,
-        }, () => wakePrinter())
+            filter: `restaurant_id=eq.${restaurantId}`,
+        }, () => wakePrinter(worker))
         .subscribe(status => {
-            if (status === 'SUBSCRIBED') wakePrinter()
+            if (status === 'SUBSCRIBED') wakePrinter(worker)
         })
 
     let lastPrinterProblem = ''
-    while (!stopPrinterLoop) {
-        if (updateInstallScheduled) {
-            await waitForPrinterWake(60000)
-            continue
-        }
-        activePrinterCycle = true
-        let job = null
-        let attempt = null
-        let maxAttempts = LEGACY_MAX_PRINT_ATTEMPTS
-        let jobClaimed = false
-        let printSent = false
-        let retryDelayMs = null
-
-        try {
-            const latestConfig = readConfig()
-
-            if (!latestConfig.RESTAURANT_ID) {
-                await sleep(2000)
+    try {
+        while (!worker.stopped) {
+            if (updateInstallScheduled) {
+                await waitForPrinterWake(worker, 60000)
                 continue
             }
+            activePrinterCycles++
+            let job = null
+            let attempt = 0
+            let maxAttempts = LEGACY_MAX_PRINT_ATTEMPTS
+            let jobClaimed = false
+            let retryDelayMs = null
 
-            await checkPrinterAvailability(latestConfig)
-            if (lastPrinterProblem) {
-                lastPrinterProblem = ''
-                sendLog('Impressora disponível. Retomando a fila.')
-            }
-
-            job = await getNextJob(supabase, latestConfig)
-
-            if (job) {
-                // Use five attempts only when the server explicitly supports them.
-                maxAttempts = Number(job.max_print_attempts) === MAX_PRINT_ATTEMPTS
-                    ? MAX_PRINT_ATTEMPTS
-                    : LEGACY_MAX_PRINT_ATTEMPTS
-                const previousAttempts = Number(job.attempts || 0)
-
-                if (previousAttempts >= maxAttempts) {
-                    await updateJob(supabase, job.id, {
-                        status: 'failed',
-                        last_error:
-                            job.last_error ||
-                            `Falha após ${maxAttempts} tentativas de impressão.`,
-                    })
-                    sendLog(
-                        `Pedido ${job.id} excedeu ${maxAttempts} tentativas. Liberando próximo pedido.`
-                    )
-                } else {
-                    attempt = previousAttempts + 1
-                    const copies = getPrintCopies(latestConfig)
-                    const receipts = await withTimeout(
-                        buildConfiguredReceipts(supabase, job.order_id, latestConfig),
-                        RECEIPT_BUILD_TIMEOUT_MS,
-                        'Tempo limite ao preparar o pedido para impressão.'
-                    )
-
-                    jobClaimed = await claimJob(supabase, job.id, attempt)
-
-                    if (jobClaimed) {
-                        sendLog(
-                            `Imprimindo pedido: ${job.id} (tentativa ${attempt}/${maxAttempts})${copies === 2 ? ' (2 vias)' : ''}`
-                        )
-
-                        await printConfiguredCopies(receipts, latestConfig)
-                        printSent = true
-
-                        try {
-                            await updateJob(supabase, job.id, {
-                                status: 'printed',
-                                printed_at: new Date().toISOString(),
-                                last_error: null,
-                            })
-                        } catch (statusError) {
-                            sendLog(
-                                `Enviado à impressora, mas não foi possível confirmar o status do pedido ${job.id}: ${statusError.message}`
-                            )
-                        }
-
-                        sendLog(`Enviado à impressora: ${job.id}${copies === 2 ? ' (2 vias)' : ''}`)
-                    }
+            try {
+                const config = readConfig(restaurantId)
+                await checkPrinterAvailability(config)
+                if (lastPrinterProblem) {
+                    lastPrinterProblem = ''
+                    sendLog('Impressora disponível. Retomando a fila.', restaurantId)
                 }
-            }
-        } catch (err) {
-            if (err?.printerUnavailable && !job) {
-                retryDelayMs = 5000
-                if (lastPrinterProblem !== err.message) {
-                    lastPrinterProblem = err.message
-                    sendLog(`Aguardando impressora: ${err.message} Os pedidos permanecem na fila.`)
-                }
-            }
-            if (job?.id && !printSent) {
-                const currentAttempt =
-                    attempt ?? Number(job.attempts || 0) + 1
-                const retryable = err?.printRetryable !== false
-                const exhausted =
-                    !retryable || currentAttempt >= maxAttempts
+                job = await getNextJob(restaurantId)
+                if (job && !worker.stopped) {
+                    maxAttempts = Number(job.max_print_attempts) === MAX_PRINT_ATTEMPTS
+                        ? MAX_PRINT_ATTEMPTS : LEGACY_MAX_PRINT_ATTEMPTS
+                    attempt = Number(job.attempts || 0) + 1
 
-                try {
-                    const failurePatch = {
-                        status: exhausted ? 'failed' : 'queued',
-                        last_error: String(err.message || err),
-                    }
-
-                    if (jobClaimed) {
-                        await updateJob(supabase, job.id, failurePatch)
+                    if (attempt > maxAttempts) {
+                        await updateJob(restaurantId, job.id, {
+                            status: 'failed',
+                            last_error: job.last_error || `Falha após ${maxAttempts} tentativas de impressão.`,
+                        })
                     } else {
-                        await updateQueuedJobFailure(
-                            supabase,
-                            job.id,
-                            currentAttempt,
-                            failurePatch
-                        )
+                        const receipts = await prepareOrderReceipts(job, config)
+                        if (!worker.stopped) jobClaimed = await claimJob(restaurantId, job.id, attempt)
+                        if (jobClaimed) await sendClaimedJob(job, receipts, config, attempt, maxAttempts)
                     }
-
-                    if (!exhausted) {
-                        retryDelayMs = PRINT_RETRY_DELAYS_MS[currentAttempt - 1]
-                        sendLog(
-                            `Falha ao imprimir ${job.id} (tentativa ${currentAttempt}/${maxAttempts}). Próxima tentativa em ${retryDelayMs / 1000} segundo(s).`
-                        )
-                    } else if (exhausted) {
-                        sendLog(
-                            `Pedido ${job.id} falhou após ${currentAttempt} tentativa(s). Liberando próximo pedido.`
-                        )
-                    }
-                } catch (jobError) {
-                    sendLog(`Erro ao liberar pedido ${job.id}: ${jobError.message}`)
                 }
+            } catch (error) {
+                if (error?.printerUnavailable && !job) {
+                    retryDelayMs = 5000
+                    if (lastPrinterProblem !== error.message) {
+                        lastPrinterProblem = error.message
+                        sendLog(`Aguardando impressora: ${error.message} Os pedidos permanecem na fila.`, restaurantId)
+                    }
+                } else {
+                    if (job && attempt <= maxAttempts && !worker.stopped) {
+                        const exhausted = error?.printRetryable === false || attempt >= maxAttempts
+                        if (!jobClaimed) {
+                            try {
+                                await updateQueuedJobFailure(restaurantId, job.id, attempt, {
+                                    status: exhausted ? 'failed' : 'queued', last_error: String(error.message || error),
+                                })
+                            } catch (statusError) {
+                                sendLog(`Erro ao liberar pedido ${job.id}: ${statusError.message}`, restaurantId)
+                            }
+                        }
+                        if (!exhausted) {
+                            retryDelayMs = PRINT_RETRY_DELAYS_MS[attempt - 1]
+                            sendLog(`Falha ao imprimir ${job.id} (tentativa ${attempt}/${maxAttempts}). Próxima tentativa em ${retryDelayMs / 1000} segundo(s).`, restaurantId)
+                        } else {
+                            sendLog(`Pedido ${job.id} falhou após ${attempt} tentativa(s). Liberando próximo pedido.`, restaurantId)
+                        }
+                    }
+                    sendLog(`Erro: ${error.message}`, restaurantId)
+                }
+            } finally {
+                activePrinterCycles--
+                installUpdateIfIdle()
             }
 
-            if (!err?.printerUnavailable || job) sendLog(`Erro: ${err.message}`)
-        } finally {
-            activePrinterCycle = false
-            installUpdateIfIdle()
-        }
-
-        if (retryDelayMs !== null) {
-            if (lastPrinterProblem) {
-                // Saving a corrected route can resume immediately.
-                await waitForPrinterWake(retryDelayMs)
+            if (retryDelayMs !== null) {
+                await waitForPrinterWake(worker, retryDelayMs, !lastPrinterProblem)
+            } else if (job && !worker.stopped) {
+                await waitForPrinterWake(worker, 1000, true)
             } else {
-                await sleep(retryDelayMs)
+                await waitForPrinterWake(worker, 60000)
             }
-        } else if (job && !stopPrinterLoop) {
-            // Drain an existing backlog immediately; 60s polling is only for idle printers.
-            await sleep(1000)
-        } else {
-            await waitForPrinterWake(60000)
         }
+    } finally {
+        await supabase.removeChannel(channel)
     }
+}
 
-    if (queueChannel) {
-        await supabase.removeChannel(queueChannel)
-        queueChannel = null
-    }
-    printerLoopRunning = false
+function stopWorker(restaurantId) {
+    const worker = printerWorkers.get(restaurantId)
+    if (!worker) return
+    worker.stopped = true
+    wakePrinter(worker)
+    return worker.task
 }
 
 function stopLoop() {
-    stopPrinterLoop = true
-    wakePrinter()
-    if (queueChannel) {
-        getSupabase().removeChannel(queueChannel).catch(() => {})
-        queueChannel = null
-    }
+    for (const restaurantId of printerWorkers.keys()) stopWorker(restaurantId)
 }
 
 async function testPrint(config) {
@@ -2723,51 +2781,48 @@ async function testPrint(config) {
     await printConfiguredCopies(receipt, config)
 }
 
-async function saveRestaurantForUser(supabase, user, fallbackEmail = '') {
-    if (!user?.id) {
-        throw new Error('Usuário inválido.')
-    }
+async function saveRestaurantForUser(supabase, session, fallbackEmail = '') {
+    const user = session?.user
+    if (!user?.id) throw new Error('Usuário inválido.')
 
-    const { data: restaurant, error: restaurantError } = await supabase
+    const { data: restaurant, error } = await supabase
         .from('restaurants')
-        .select('id, name')
+        .select('id, name, logo_url')
         .eq('user_id', user.id)
         .limit(1)
         .single()
 
-    if (restaurantError) throw restaurantError
+    if (error) throw error
 
-    const currentConfig = readConfig()
-    const newConfig = {
-        ...currentConfig,
+    const { error: sessionError } = await getSupabase(restaurant.id).auth.setSession({
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+    })
+    if (sessionError) throw sessionError
+
+    const profiles = readProfiles()
+    const previousConfig = profiles.accounts[restaurant.id]?.config
+    const config = {
+        ...(previousConfig || profiles.initialSettings),
         RESTAURANT_ID: restaurant.id,
         RESTAURANT_NAME: restaurant.name || '',
+        RESTAURANT_LOGO_URL: restaurant.logo_url || user.user_metadata?.avatar_url || '',
         LOGGED_IN_EMAIL: user.email || fallbackEmail,
     }
+    profiles.initialSettings = {}
+    profiles.accounts[restaurant.id] = { config, connected: true }
+    profiles.activeId = restaurant.id
+    saveProfiles(profiles)
+    expiredAccounts.delete(restaurant.id)
 
-    saveConfig(newConfig)
-
-    return {
-        user: {
-            id: user.id,
-            email: user.email,
-        },
-        restaurant_id: restaurant.id,
-        restaurant_name: restaurant.name || '',
-    }
+    return { restaurant_id: restaurant.id, restaurant_name: restaurant.name || '' }
 }
 
 async function loginAndGetRestaurant(email, password) {
-    const supabase = getSupabase(false)
-
-    const { data: loginData, error: loginError } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-    })
-
-    if (loginError) throw loginError
-
-    return await saveRestaurantForUser(supabase, loginData.user, email)
+    const supabase = getSupabase('', {})
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) throw error
+    return await saveRestaurantForUser(supabase, data.session, email)
 }
 
 function writeGoogleAuthResponse(response, ok) {
@@ -2804,13 +2859,7 @@ async function loginWithGoogleAndGetRestaurant() {
     let callbackResponse = null
 
     try {
-        const supabase = getSupabase(false, {
-            flowType: 'pkce',
-            storage: createMemoryAuthStorage(),
-            persistSession: true,
-            autoRefreshToken: false,
-            detectSessionInUrl: false,
-        })
+        const supabase = getSupabase('', { flowType: 'pkce' })
 
         callbackServer = http.createServer()
 
@@ -2879,6 +2928,7 @@ async function loginWithGoogleAndGetRestaurant() {
             options: {
                 redirectTo: GOOGLE_AUTH_CALLBACK_URL,
                 skipBrowserRedirect: true,
+                ...(listAccounts().length ? { queryParams: { prompt: 'select_account' } } : {}),
             },
         })
 
@@ -2898,17 +2948,7 @@ async function loginWithGoogleAndGetRestaurant() {
             throw new Error('Não foi possível recuperar o usuário do Google.')
         }
 
-        const { error: persistedSessionError } = await getSupabase().auth.setSession({
-            access_token: sessionData.session.access_token,
-            refresh_token: sessionData.session.refresh_token,
-        })
-        if (persistedSessionError) throw persistedSessionError
-
-        const result = await saveRestaurantForUser(
-            supabase,
-            sessionData.user,
-            sessionData.user.email || ''
-        )
+        const result = await saveRestaurantForUser(supabase, sessionData.session)
 
         writeGoogleAuthResponse(callbackResponse, true)
         return result
@@ -3023,24 +3063,12 @@ function createWindow() {
 
     win.webContents.once('did-finish-load', () => {
         publishUpdateStatus()
-        const config = readConfig()
-
-        if (config.RESTAURANT_ID) {
-            isAuthenticated().then(authenticated => {
-                if (!authenticated) {
-                    requireNewLogin()
-                    return
-                }
-                startPrinterLoop().catch(err => {
-                    printerLoopRunning = false
-                    sendLog(`Fatal: ${err.message}`)
-                })
-            }).catch(err => sendLog(`Erro de autenticação: ${err.message}`))
-        }
+        for (const account of listAccounts()) void startPrinterLoop(account.id)
     })
 }
 
 app.whenReady().then(async () => {
+    if (!hasSingleInstanceLock) return
     if (process.platform === 'win32' && app.isPackaged) {
         try {
             app.setLoginItemSettings({ openAtLogin: true, path: process.execPath })
@@ -3078,6 +3106,8 @@ app.whenReady().then(async () => {
     addVersionToHelpMenu()
     scheduleUpdateChecks()
 })
+
+app.on('second-instance', showMainWindow)
 
 app.on('before-quit', () => {
     forceQuit = true
@@ -3152,22 +3182,21 @@ ipcMain.handle('app:quit', () => {
     return { ok: true }
 })
 
-ipcMain.handle('config:save', async (_, config) => {
-    const currentConfig = readConfig()
+ipcMain.handle('config:save', async (_, config, restaurantId = readConfig().RESTAURANT_ID) => {
+    const currentConfig = readConfig(restaurantId)
+    if (!restaurantId || currentConfig.RESTAURANT_ID !== restaurantId ||
+        !readProfiles().accounts[restaurantId]?.connected) throw new Error('Conta desconectada.')
 
     const newConfig = {
         ...currentConfig,
-        ...config,
+        ...Object.fromEntries(Object.entries(config).filter(([key]) => /^(PRINTER_|WINDOWS_|PRINT_TWO_COPIES$|RECEIPT_|POLL_EVERY_MS$|CONNECT_TIMEOUT_MS$)/.test(key))),
     }
 
     if (isWindowsDriver(newConfig)) windowsPaperSettings(newConfig)
     saveConfig(newConfig)
 
-    wakePrinter()
-    startPrinterLoop().catch(err => {
-        printerLoopRunning = false
-        sendLog(`Fatal: ${err.message}`)
-    })
+    wakePrinter(printerWorkers.get(restaurantId))
+    void startPrinterLoop(restaurantId)
 
     return { ok: true }
 })
@@ -3187,8 +3216,10 @@ ipcMain.handle('printers:bluetooth-settings', async () => {
     return { ok: true }
 })
 
-ipcMain.handle('printer:test', async (_, config) => {
-    const currentConfig = readConfig()
+ipcMain.handle('printer:test', async (_, config, restaurantId = readConfig().RESTAURANT_ID) => {
+    const currentConfig = readConfig(restaurantId)
+    if (restaurantId !== currentConfig.RESTAURANT_ID ||
+        !readProfiles().accounts[restaurantId]?.connected) throw new Error('Conta desconectada.')
 
     const testConfig = {
         ...currentConfig,
@@ -3200,48 +3231,68 @@ ipcMain.handle('printer:test', async (_, config) => {
 })
 
 ipcMain.handle('orders:history', async () => {
-    return await getRecentPrintHistory()
+    return await getRecentPrintHistory(readConfig().RESTAURANT_ID)
 })
 
-ipcMain.handle('orders:reprint', async (_, orderId) => {
-    return await reprintOrder(orderId)
+ipcMain.handle('orders:reprint', async (_, orderId, restaurantId, manual) => {
+    if (!listAccounts().some(account => account.id === restaurantId && !account.expired)) {
+        throw new Error('Conta desconectada.')
+    }
+    return await reprintOrder(orderId, restaurantId, manual === true)
 })
 
-ipcMain.handle('auth:login', async (_, { email, password }) => {
-    const result = await loginAndGetRestaurant(email, password)
-
-    startPrinterLoop().catch(err => {
-        printerLoopRunning = false
-        sendLog(`Fatal: ${err.message}`)
-    })
-
-    return result
+ipcMain.handle('accounts:list', async () => {
+    const id = readProfiles().activeId
+    if (id) await loadAccountAvatar(id).catch(() => {})
+    return listAccounts()
 })
 
-ipcMain.handle('auth:google', async () => {
-    const result = await loginWithGoogleAndGetRestaurant()
-
-    startPrinterLoop().catch(err => {
-        printerLoopRunning = false
-        sendLog(`Fatal: ${err.message}`)
-    })
-
-    return result
+ipcMain.handle('accounts:switch', async (_, restaurantId) => {
+    const profiles = readProfiles()
+    if (!Object.hasOwn(profiles.accounts, restaurantId) || !profiles.accounts[restaurantId].connected) {
+        throw new Error('Conta desconectada.')
+    }
+    profiles.activeId = restaurantId
+    saveProfiles(profiles)
+    void startPrinterLoop(restaurantId)
+    return readConfig(restaurantId)
 })
+
+async function loginAccount(signIn) {
+    if (loginInProgress) throw new Error('Um login já está em andamento.')
+    loginInProgress = true
+    try {
+        const result = await signIn()
+        const worker = printerWorkers.get(result.restaurant_id)
+        if (worker?.stopped) await worker.task
+        void startPrinterLoop(result.restaurant_id)
+        return result
+    } finally {
+        loginInProgress = false
+    }
+}
+
+ipcMain.handle('auth:login', (_, { email, password }) =>
+    loginAccount(() => loginAndGetRestaurant(email, password)))
+
+ipcMain.handle('auth:google', () => loginAccount(loginWithGoogleAndGetRestaurant))
 
 ipcMain.handle('auth:logout', async () => {
-    stopLoop()
-    await getSupabase().auth.signOut()
-    const currentConfig = readConfig()
-
-    saveConfig({
-        ...currentConfig,
-        RESTAURANT_ID: '',
-        RESTAURANT_NAME: '',
-        LOGGED_IN_EMAIL: '',
-    })
-
-    return { ok: true }
+    const restaurantId = readProfiles().activeId
+    if (!restaurantId) return
+    await stopWorker(restaurantId)
+    await manualPrints.get(restaurantId)?.catch(() => {})
+    const client = getSupabase(restaurantId)
+    const { error } = await client.auth.signOut({ scope: 'local' })
+    if (error) {
+        void startPrinterLoop(restaurantId)
+        throw error
+    }
+    await client.auth.stopAutoRefresh()
+    authClients.delete(restaurantId)
+    expiredAccounts.delete(restaurantId)
+    const profiles = readProfiles()
+    profiles.accounts[restaurantId].connected = false
+    profiles.activeId = listAccounts().find(account => account.id !== restaurantId && !account.expired)?.id || ''
+    saveProfiles(profiles)
 })
-
-

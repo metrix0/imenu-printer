@@ -225,40 +225,56 @@
             background: var(--surface);
         }
 
+        .accountCard { position: relative; padding: 0; }
         .accountRow {
             display: flex;
-            align-items: flex-start;
+            align-items: center;
+            width: 100%;
             gap: 8px;
+            padding: 9px;
+            border: 0;
+            background: transparent;
+            color: var(--text);
+            text-align: left;
         }
-
-        .accountInfo {
-            min-width: 0;
-            flex: 1;
+        .accountRow:hover:not(:disabled), .accountRow[aria-expanded="true"] {
+            background: var(--surface-muted);
         }
-
-        .accountLogout {
-            width: 30px;
-            height: 30px;
-            min-height: 30px;
-            flex: 0 0 30px;
-            padding: 0;
+        .accountInfo { display: grid; min-width: 0; flex: 1; line-height: 1.35; }
+        .accountAvatar {
+            position: relative;
             display: grid;
             place-items: center;
-            border-color: transparent;
-            background: transparent;
-            color: var(--muted);
+            width: 30px;
+            height: 30px;
+            flex: 0 0 30px;
+            overflow: hidden;
+            border-radius: 50%;
+            background: var(--action-soft);
+            color: var(--action-hover);
+            font-size: 12px;
+            font-weight: 600;
         }
-
-        .accountLogout:hover:not(:disabled) {
-            border-color: transparent;
-            background: var(--surface-muted);
-            color: var(--red);
+        .accountAvatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .accountChevron { width: 15px; height: 15px; flex: 0 0 15px; color: var(--muted); }
+        .accountRow[aria-expanded="true"] .accountChevron { transform: rotate(180deg); }
+        .accountPopover {
+            position: absolute;
+            z-index: 10;
+            inset: auto 0 calc(100% + 8px);
+            padding: 4px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: var(--surface);
+            box-shadow: 0 8px 24px rgba(29, 29, 29, .12);
         }
-
-        .accountLogout svg {
-            width: 16px;
-            height: 16px;
-        }
+        .accountList { max-height: 190px; overflow-y: auto; }
+        .accountActions { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+        .accountAction { min-height: 34px; padding-inline: 9px; font-size: 12px; }
+        .accountAction svg { width: 16px; height: 16px; flex: 0 0 16px; }
+        .accountLogout { color: var(--red); }
+        .accountSelected { color: var(--action-hover); background: var(--action-soft); }
+        .accountStatus { margin: 0; color: var(--red); font-size: 12px; }
 
         .sidebarCloseApp {
             margin-top: 2px;
@@ -976,7 +992,8 @@
             </div>
 
             <div class="buttonRow">
-                <button onclick="login()">Entrar</button>
+                <button id="passwordLoginButton" onclick="login()">Entrar</button>
+                <button id="cancelAccountLogin" class="ghost hidden" type="button" onclick="cancelAccountLogin()">Voltar</button>
             </div>
 
             <p class="error" id="loginStatus"></p>
@@ -992,8 +1009,7 @@
         </div>
 
         <nav class="sidebarNav" aria-label="Navegação">
-            <button type="button" onclick="scrollToSection('overviewSection')">Visão geral</button>
-            <button type="button" onclick="scrollToSection('historySection')">Pedidos</button>
+            <button type="button" onclick="scrollToSection('ordersSection')">Pedidos</button>
             <button type="button" onclick="scrollToSection('printerSection')">Impressora</button>
             <button type="button" onclick="scrollToSection('receiptSection')">Comanda</button>
             <button type="button" onclick="scrollToSection('logsSection')">Registros</button>
@@ -1001,26 +1017,6 @@
         </nav>
 
         <div class="sidebarBottom">
-            <div class="accountCard">
-                <div class="accountRow">
-                    <div class="accountInfo">
-                        <p class="restaurantName" id="restaurantName">Restaurante</p>
-                        <p class="restaurantEmail" id="restaurantEmail"></p>
-                    </div>
-                    <button
-                        class="accountLogout"
-                        type="button"
-                        onclick="logout()"
-                        aria-label="Sair da conta"
-                        title="Sair da conta"
-                    >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path fill="currentColor" d="M10 17l1.4-1.4L8.8 13H18v-2H8.8l2.6-2.6L10 7l-5 5 5 5Zm9-14h-8a2 2 0 0 0-2 2v3h2V5h8v14h-8v-3H9v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z"/>
-                        </svg>
-                    </button>
-                </div>
-            </div>
-
             <div class="updateCard">
                 <p id="updateStatus" class="updateStatus">Verificação automática de atualizações ativada.</p>
                 <button id="updateCheckButton" class="updateCheckButton" type="button" onclick="handleUpdateAction()">
@@ -1028,15 +1024,36 @@
                 </button>
             </div>
 
+            <div class="accountCard">
+                <button id="accountTrigger" class="accountRow" aria-expanded="false" aria-controls="accountPopover" type="button">
+                    <span class="accountAvatar" id="restaurantAvatar" aria-hidden="true"></span>
+                    <span class="accountInfo">
+                        <span class="restaurantName" id="restaurantName">Restaurante</span>
+                        <span class="restaurantEmail" id="restaurantEmail"></span>
+                    </span>
+                    <svg class="accountChevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div id="accountPopover" class="accountPopover hidden" aria-label="Contas conectadas">
+                    <div id="accountList" class="accountList"></div>
+                    <div class="accountActions">
+                        <button class="accountRow accountAction" type="button" onclick="addAccount()">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+                            Adicionar conta
+                        </button>
+                        <button class="accountRow accountAction accountLogout" type="button" onclick="logout()">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            Sair da conta
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <p id="accountStatus" class="accountStatus hidden" role="alert"></p>
         </div>
     </aside>
 
     <main class="appMain">
-        <section id="overviewSection" class="pageHero">
-            <div>
-                <h1>Impressão automática</h1>
-                <p>Os pedidos entram na fila, imprimem automaticamente e continuam visíveis aqui para acompanhamento.</p>
-            </div>
+        <section id="ordersSection" class="pageHero">
+            <div><h1>Pedidos</h1></div>
             <div id="printerStatus" class="statusBox inactive">
                 Impressora não configurada
             </div>
@@ -1047,11 +1064,12 @@
                 <div class="cardHeader">
                     <div>
                         <h2 class="cardTitle">Pedidos recentes</h2>
-                        <p class="cardDescription">Acompanhe pedidos aguardando, em envio e enviados à impressora.</p>
+                        <p id="printHistoryDescription" class="cardDescription">Acompanhe a fila de impressão.</p>
                     </div>
                     <button class="ghost" type="button" onclick="loadPrintHistory()">Atualizar</button>
                 </div>
 
+                <p id="printHistoryError" class="error hidden" role="alert"></p>
                 <div id="printHistoryList" class="printHistoryList">
                     <p class="printHistoryMessage">Carregando pedidos...</p>
                 </div>
@@ -1240,9 +1258,13 @@
     let historyRows = []
     let historyPage = 1
     let historyRequestId = 0
+    let automaticPrinting = true
+    let accountNavigation = false
+    let signingIn = false
+    let returnAccountId = ''
 
     let discoveredPrinters = []
-    let printerDiscoveryInProgress = false
+    let printerDiscoveryInProgress = null
     let printerSelectionRevision = 0
     let configSaveChain = Promise.resolve()
     let printerConnectionIssue = ''
@@ -1362,7 +1384,7 @@
         if (status.currentVersion) {
             const versionLabel = 'Versão ' + status.currentVersion
             document.getElementById('sidebarBrandVersion').textContent = versionLabel
-            document.getElementById('appVersionFooter').textContent = status.currentVersion
+            document.getElementById('appVersionFooter').textContent = versionLabel
         }
         label.textContent = status.message || 'Verificação automática de atualizações ativada.'
         if (button) {
@@ -1421,22 +1443,31 @@
         })
     }
 
-    async function reprintOrder(orderId, button) {
+    function showPrintError(message = '') {
+        const error = document.getElementById('printHistoryError')
+        error.textContent = message
+        error.classList.toggle('hidden', !message)
+    }
+
+    async function reprintOrder(orderId, button, manual) {
+        const restaurantId = currentConfig.RESTAURANT_ID
         if (!orderId || button.disabled) return
 
+        const label = button.textContent
         button.disabled = true
         button.textContent = 'Enviando...'
+        showPrintError()
 
         try {
-            await window.api.reprintOrder(orderId)
-            log('Pedido enviado novamente para a impressora.')
+            await window.api.reprintOrder(orderId, restaurantId, manual)
+            if (currentConfig.RESTAURANT_ID === restaurantId) await loadPrintHistory()
+        } catch (error) {
+            if (currentConfig.RESTAURANT_ID !== restaurantId) return
             await loadPrintHistory()
-        } catch (err) {
-            discoveryMessage(String(err?.message || err).replace(/^.*Error invoking remote method '[^']+': (?:Error: )?/, ''))
-            log(`Erro ao reimprimir: ${err?.message || err}`)
+            showPrintError(String(error?.message || error).replace(/^.*Error invoking remote method '[^']+': (?:Error: )?/, ''))
         } finally {
             button.disabled = false
-            button.textContent = 'Imprimir novamente'
+            button.textContent = label
         }
     }
 
@@ -1495,12 +1526,13 @@
                 info.append(order, customer)
                 item.append(info, status)
 
-                if (row.status === 'printed' || row.status === 'failed') {
+                const manual = !automaticPrinting && row.status === 'queued'
+                if (manual || row.status === 'printed' || row.status === 'failed') {
                     const button = document.createElement('button')
                     button.type = 'button'
                     button.className = 'printHistoryButton'
-                    button.textContent = 'Imprimir novamente'
-                    button.addEventListener('click', () => reprintOrder(row.order_id, button))
+                    button.textContent = manual ? 'Imprimir' : 'Imprimir novamente'
+                    button.addEventListener('click', () => reprintOrder(row.order_id, button, manual))
                     item.appendChild(button)
                 }
 
@@ -1515,9 +1547,13 @@
 
         const requestId = ++historyRequestId
         try {
-            const rows = await window.api.getPrintHistory()
+            const result = await window.api.getPrintHistory()
             if (requestId !== historyRequestId || appScreen.classList.contains('hidden')) return
-            historyRows = Array.isArray(rows) ? rows.slice(0, 50) : []
+            historyRows = Array.isArray(result.history) ? result.history.slice(0, 50) : []
+            automaticPrinting = result.automatic_printing !== false
+            document.getElementById('printHistoryDescription').textContent = automaticPrinting
+                ? 'Acompanhe a fila de impressão.'
+                : 'Selecione Imprimir para enviar um pedido da fila à impressora.'
             renderPrintHistory()
         } catch (err) {
             if (requestId !== historyRequestId || appScreen.classList.contains('hidden')) return
@@ -1569,28 +1605,149 @@
         return 'Erro ao entrar. Tente novamente.'
     }
 
-    function showLogin() {
+    const accountTrigger = document.getElementById('accountTrigger')
+    const accountPopover = document.getElementById('accountPopover')
+
+    function setAccountPopover(open) {
+        accountTrigger.setAttribute('aria-expanded', String(open))
+        accountPopover.classList.toggle('hidden', !open)
+        if (open) void renderAccounts().catch(() => showAccountError('Não foi possível carregar as contas.'))
+    }
+
+    function showAccountError(message = '') {
+        const status = document.getElementById('accountStatus')
+        status.textContent = message
+        status.classList.toggle('hidden', !message)
+    }
+
+    accountTrigger.addEventListener('click', () => setAccountPopover(accountPopover.classList.contains('hidden')))
+    document.addEventListener('click', event => {
+        if (!event.target.closest('.accountCard')) setAccountPopover(false)
+    })
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !accountPopover.classList.contains('hidden')) {
+            setAccountPopover(false)
+            accountTrigger.focus()
+        }
+    })
+
+    function renderAccountAvatar(element, name, url) {
+        element.textContent = (name || 'Restaurante').trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()
+        if (!/^https:\/\//i.test(url || '')) return
+        const image = document.createElement('img')
+        image.alt = ''
+        image.referrerPolicy = 'no-referrer'
+        image.addEventListener('error', () => image.remove(), { once: true })
+        image.src = url
+        element.appendChild(image)
+    }
+
+    async function renderAccounts() {
+        const accounts = await window.api.getAccounts()
+        const active = accounts.find(account => account.id === currentConfig.RESTAURANT_ID)
+        if (active) renderAccountAvatar(document.getElementById('restaurantAvatar'), active.name, active.avatar)
+        const list = document.getElementById('accountList')
+        list.replaceChildren()
+        for (const account of accounts) {
+            const button = document.createElement('button')
+            button.type = 'button'
+            button.className = 'accountRow'
+            if (account === active) {
+                button.classList.add('accountSelected')
+                button.setAttribute('aria-current', 'true')
+            }
+            const avatar = document.createElement('span')
+            avatar.className = 'accountAvatar'
+            avatar.setAttribute('aria-hidden', 'true')
+            renderAccountAvatar(avatar, account.name, account.avatar)
+            const info = document.createElement('span')
+            info.className = 'accountInfo'
+            const name = document.createElement('span')
+            name.className = 'restaurantName'
+            name.textContent = account.name || 'Restaurante'
+            const detail = document.createElement('span')
+            detail.className = 'restaurantEmail'
+            detail.textContent = account.expired ? 'Entrar novamente' : account.email
+            info.append(name, detail)
+            button.append(avatar, info)
+            button.addEventListener('click', () => {
+                if (account === active && !account.expired) {
+                    setAccountPopover(false)
+                    accountTrigger.focus()
+                } else {
+                    void navigateAccount(async () => showConnectedAccount(await window.api.switchAccount(account.id)))
+                }
+            })
+            list.appendChild(button)
+        }
+    }
+
+    async function navigateAccount(action) {
+        if (accountNavigation || signingIn) return
+        accountNavigation = true
+        showAccountError()
+        try {
+            await configSaveChain
+            await window.flushReceiptSettings?.()
+            setAccountPopover(false)
+            await action()
+        } catch {
+            const login = document.getElementById('loginScreen')
+            if (login.classList.contains('hidden')) showAccountError('Não foi possível concluir a ação da conta. Tente novamente.')
+            else document.getElementById('loginStatus').textContent = 'Não foi possível trocar de conta. Tente novamente.'
+        } finally {
+            accountNavigation = false
+        }
+    }
+
+    function showLogin({ previousId = '', email = '', message = '' } = {}) {
+        returnAccountId = previousId
+        document.getElementById('cancelAccountLogin').classList.toggle('hidden', !previousId)
         document.getElementById('bootScreen').classList.add('hidden')
         document.getElementById('loginScreen').classList.remove('hidden')
         document.getElementById('appScreen').classList.add('hidden')
+        document.getElementById('email').value = email
+        document.getElementById('password').value = ''
+        document.getElementById('loginStatus').textContent = message
         historyRequestId++
-        historyRows = []
-        historyPage = 1
+    }
+
+    async function showConnectedAccount(config) {
+        if (config.RESTAURANT_ID && await window.api.isAuthenticated()) {
+            setFormConfig(config)
+            showApp(config)
+            await detectPrinters()
+        } else {
+            const accounts = await window.api.getAccounts()
+            showLogin({
+                previousId: accounts.find(account => !account.expired && account.id !== config.RESTAURANT_ID)?.id,
+                email: config.LOGGED_IN_EMAIL,
+                message: config.RESTAURANT_ID ? 'Faça login novamente para continuar imprimindo.' : '',
+            })
+        }
+    }
+
+    function addAccount() {
+        return navigateAccount(() => showLogin({ previousId: currentConfig.RESTAURANT_ID }))
+    }
+
+    function cancelAccountLogin() {
+        return navigateAccount(async () => showConnectedAccount(await window.api.switchAccount(returnAccountId)))
     }
 
     function showApp(config) {
         document.getElementById('bootScreen').classList.add('hidden')
         document.getElementById('loginScreen').classList.add('hidden')
         document.getElementById('appScreen').classList.remove('hidden')
-
+        document.getElementById('password').value = ''
+        returnAccountId = ''
         document.getElementById('restaurantName').textContent =
             config.RESTAURANT_NAME || 'Restaurante conectado'
-
-        document.getElementById('restaurantEmail').textContent =
-            config.LOGGED_IN_EMAIL || ''
-
+        document.getElementById('restaurantEmail').textContent = config.LOGGED_IN_EMAIL || ''
+        renderAccountAvatar(document.getElementById('restaurantAvatar'), config.RESTAURANT_NAME, config.RESTAURANT_LOGO_URL)
+        void renderAccounts().catch(() => {})
         updatePrinterStatus()
-        loadPrintHistory()
+        void loadPrintHistory()
     }
 
     function isPrinterConfigured() {
@@ -1658,6 +1815,21 @@
 
     function setFormConfig(config) {
         printerSelectionRevision++
+        if (currentConfig.RESTAURANT_ID !== config.RESTAURANT_ID) {
+            printerDiscoveryInProgress = null
+            printerConnectionIssue = ''
+            discoveredPrinters = []
+            document.getElementById('PRINTER_DEVICE').replaceChildren(new Option('Selecione uma impressora', ''))
+            document.getElementById('logs').textContent = ''
+            document.getElementById('printHistoryList').innerHTML = '<p class="printHistoryMessage">Carregando pedidos...</p>'
+            document.getElementById('printHistoryPagination').classList.add('hidden')
+            document.getElementById('printHistoryDescription').textContent = 'Acompanhe a fila de impressão.'
+            historyRequestId++
+            historyPage = 1
+            historyRows = []
+            showPrintError()
+            showPrinterBluetoothHelp(false)
+        }
         currentConfig = config
 
         for (const field of fields) {
@@ -1681,6 +1853,7 @@
 
         updateModeVisibility()
         updatePrinterStatus()
+        window.dispatchEvent(new CustomEvent('imenu:account-changed', { detail: config }))
     }
 
     function toggleAdvancedPrinterSettings() {
@@ -1716,7 +1889,8 @@
 
     async function detectPrinters() {
         if (printerDiscoveryInProgress) return
-        printerDiscoveryInProgress = true
+        const scan = {}
+        printerDiscoveryInProgress = scan
         const revision = printerSelectionRevision
         discoveryMessage('Procurando impressoras no Windows...')
         try {
@@ -1793,10 +1967,11 @@
             }
             updatePrinterStatus()
         } catch (error) {
+            if (revision !== printerSelectionRevision) return
             discoveryMessage('Não foi possível procurar impressoras. Tente novamente.')
             log('Falha na detecção: ' + (error?.message || String(error)))
         } finally {
-            printerDiscoveryInProgress = false
+            if (printerDiscoveryInProgress === scan) printerDiscoveryInProgress = null
         }
     }
     async function handleCopiesChange() {
@@ -1810,8 +1985,10 @@
 
     function saveConfig() {
         const printerConfig = getFormConfig()
+        const restaurantId = currentConfig.RESTAURANT_ID
         const pending = configSaveChain.then(async () => {
-            await window.api.saveConfig(printerConfig)
+            await window.api.saveConfig(printerConfig, restaurantId)
+            if (currentConfig.RESTAURANT_ID !== restaurantId) return
             currentConfig = { ...currentConfig, ...printerConfig }
             updatePrinterStatus()
             document.getElementById('printerTestButton').disabled = !isPrinterConfigured() || Boolean(discoveredPrinters.find(item => item.id === document.getElementById('PRINTER_DEVICE').value && !item.ready))
@@ -1822,12 +1999,12 @@
     }
 
     async function testPrinter() {
+        const restaurantId = currentConfig.RESTAURANT_ID
+        const printerConfig = getFormConfig()
         try {
             await saveConfig()
-
-            const printerConfig = getFormConfig()
-
-            await window.api.testPrinter(printerConfig)
+            await window.api.testPrinter(printerConfig, restaurantId)
+            if (currentConfig.RESTAURANT_ID !== restaurantId) return
 
             printerConnectionIssue = ''
             updatePrinterStatus()
@@ -1853,7 +2030,16 @@
         log(`Login OK. Restaurante: ${result.restaurant_name || result.restaurant_id}`)
     }
 
+    function setSigningIn(value) {
+        signingIn = value
+        for (const id of ['passwordLoginButton', 'googleLoginButton', 'cancelAccountLogin']) {
+            document.getElementById(id).disabled = value
+        }
+    }
+
     async function login() {
+        if (accountNavigation || signingIn) return
+        setSigningIn(true)
         try {
             const email = document.getElementById('email').value.trim()
             const password = document.getElementById('password').value
@@ -1873,17 +2059,19 @@
             await finishLogin(result)
         } catch (err) {
             document.getElementById('loginStatus').textContent = normalizeErrorMessage(err)
+        } finally {
+            setSigningIn(false)
         }
     }
 
     async function loginWithGoogle() {
-        const button = document.getElementById('googleLoginButton')
+        if (accountNavigation || signingIn) return
+        setSigningIn(true)
         const buttonText = document.getElementById('googleLoginButtonText')
         const status = document.getElementById('loginStatus')
 
         try {
             status.textContent = ''
-            button.disabled = true
             buttonText.textContent = 'Aguardando Google...'
 
             const result = await window.api.loginWithGoogle()
@@ -1891,17 +2079,20 @@
         } catch (err) {
             status.textContent = normalizeErrorMessage(err)
         } finally {
-            button.disabled = false
+            setSigningIn(false)
             buttonText.textContent = 'Continuar com Google'
         }
     }
 
-    async function logout() {
-        await window.api.logout()
-        showLogin()
+    function logout() {
+        return navigateAccount(async () => {
+            await window.api.logout()
+            await showConnectedAccount(await window.api.getConfig())
+        })
     }
 
-    window.api.onLog(message => {
+    window.api.onLog((message, restaurantId) => {
+        if (restaurantId && restaurantId !== currentConfig.RESTAURANT_ID) return
         log(message)
         if (String(message).startsWith('Aguardando impressora:')) {
             printerConnectionIssue = String(message).slice('Aguardando impressora: '.length)
@@ -1916,29 +2107,24 @@
             loadPrintHistory()
         }
     })
-    window.api.onAuthRequired(() => {
-        showLogin()
-        document.getElementById('loginStatus').textContent =
-            'Faça login novamente para continuar imprimindo.'
+    window.api.onAuthRequired(async restaurantId => {
+        if (restaurantId !== currentConfig.RESTAURANT_ID || document.getElementById('appScreen').classList.contains('hidden')) return
+        const accounts = await window.api.getAccounts().catch(() => [])
+        if (restaurantId !== currentConfig.RESTAURANT_ID || document.getElementById('appScreen').classList.contains('hidden')) return
+        showLogin({
+            previousId: accounts.find(account => account.id !== restaurantId && !account.expired)?.id,
+            email: currentConfig.LOGGED_IN_EMAIL,
+            message: 'Faça login novamente para continuar imprimindo.',
+        })
     })
     window.api.onUpdateStatus(updateUpdateStatus)
     window.setInterval(loadPrintHistory, 60000)
 
     async function init() {
         try {
-            const [config, updater, authenticated] = await Promise.all([
-                window.api.getConfig(),
-                window.api.getUpdateStatus(),
-                window.api.isAuthenticated(),
-            ])
+            const [config, updater] = await Promise.all([window.api.getConfig(), window.api.getUpdateStatus()])
             updateUpdateStatus(updater)
-            setFormConfig(config)
-            if (config.RESTAURANT_ID && authenticated) {
-                showApp(config)
-                await detectPrinters()
-            } else {
-                showLogin()
-            }
+            await showConnectedAccount(config)
         } catch (err) {
             showLogin()
             document.getElementById('loginStatus').textContent =

@@ -160,6 +160,11 @@ function main(t, overrides = {}) {
     const handlers = {}
     const electron = {
         BrowserWindow: overrides.BrowserWindow,
+        safeStorage: {
+            isEncryptionAvailable: () => true,
+            encryptString: value => Buffer.from(value),
+            decryptString: value => value.toString(),
+        },
         app: { getPath: () => dir, getVersion: () => '1.4.4', getName: () => 'iMenu Impressora',
             requestSingleInstanceLock: () => true, whenReady: () => ({ then() {} }), on() {} },
         ipcMain: { handle: (name, fn) => { handlers[name] = fn } },
@@ -207,6 +212,7 @@ function renderer(functions, extras = {}) {
     const context = vm.createContext({
         document: { getElementById: id => elements[id], createElement: () => ({}) },
         updateModeVisibility() {}, updatePrinterStatus() {},
+        window: { dispatchEvent() {} }, CustomEvent: class {},
         ...extras,
     })
     vm.runInContext("let currentConfig = {}; let printerSelectionRevision = 0; const fields = ['PRINTER_MODE', 'PRINTER_NAME', 'PRINTER_COM_PORT', 'PRINTER_IP', 'PRINTER_PORT', 'PRINT_TWO_COPIES'];", context)
@@ -441,15 +447,14 @@ test('virtual printer suggestions exclude AnyDesk and OneNote variants', t => {
 
 test('a missing printer configuration leaves queued orders untouched', async t => {
     let nextCalls = 0
-    const { context, run } = main(t)
+    const { context } = main(t)
     context.readConfig = () => ({ RESTAURANT_ID: 'r1', PRINTER_MODE: 'usb', PRINTER_NAME: '' })
     const channel = { on() { return this }, subscribe() { return this } }
     context.getSupabase = () => ({ auth: { getSession: async () => ({ data: { session: {} } }) },
         channel: () => channel, removeChannel: async () => {} })
     context.recoverInterruptedJobs = async () => {}
-    context.getNextJob = async () => { nextCalls++; run('stopPrinterLoop = true'); return null }
-    context.waitForPrinterWake = async () => run('stopPrinterLoop = true')
-    context.sleep = async () => run('stopPrinterLoop = true')
+    context.getNextJob = async () => { nextCalls++; return null }
+    context.waitForPrinterWake = async worker => { worker.stopped = true }
     await context.startPrinterLoop()
     assert.equal(nextCalls, 0)
 })
@@ -527,12 +532,96 @@ test('interrupted configuration replacement keeps the previous valid file', t =>
     assert.equal(context.readConfig().PRINTER_NAME, 'POS-80')
 })
 
+test('the previous store keeps its receipt, printer and encrypted session after a second login', async t => {
+    const { context, handlers, dir } = main(t)
+    const primary = { RESTAURANT_ID: 'store-a', PRINTER_NAME: 'Cozinha', PRINT_TWO_COPIES: true, RECEIPT_TITLE: 'A' }
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(primary))
+    const legacyPath = path.join(dir, 'auth-session.json')
+    fs.writeFileSync(legacyPath, JSON.stringify({
+        key: 'sb-mjogdsnxbwhbqcoijrwt-auth-token', encrypted: true, value: Buffer.from('session A').toString('base64'),
+    }))
+    context.getSupabase = id => ({ auth: { setSession: async ({ access_token }) => {
+        context.createAuthStorage(id).setItem('key B', access_token)
+        return { error: null }
+    } } })
+    const lookup = {
+        select() { return this }, eq() { return this }, limit() { return this },
+        single: async () => ({ data: { id: 'store-b', name: 'Loja B' } }),
+    }
+    await context.saveRestaurantForUser({ from: () => lookup }, {
+        user: { id: 'user-b' }, access_token: 'session B', refresh_token: 'token B',
+    })
+    context.startPrinterLoop = async () => {}
+    assert.equal(context.readConfig().RESTAURANT_ID, 'store-b')
+    assert.equal(context.readConfig().PRINTER_NAME, '')
+    assert.equal(context.readConfig().PRINT_TWO_COPIES, false)
+    await handlers['config:save'](null, { PRINTER_NAME: 'Balcão' }, 'store-b')
+    await handlers['accounts:switch'](null, 'store-a')
+    assert.equal(context.readConfig().PRINTER_NAME, 'Cozinha')
+    assert.equal(context.readConfig().RECEIPT_TITLE, 'A')
+    assert.equal(context.readConfig('store-b').PRINTER_NAME, 'Balcão')
+    assert.equal(context.createAuthStorage('store-a').getItem('sb-mjogdsnxbwhbqcoijrwt-auth-token-store-a'), 'session A')
+    assert.equal(context.createAuthStorage('store-b').getItem('key B'), 'session B')
+    assert.equal(fs.existsSync(legacyPath), false)
+})
+
+test('switching the sidebar account keeps both queues bound to their own printers', async t => {
+    const { context, handlers } = main(t)
+    context.saveConfig({ RESTAURANT_ID: 'store-a', PRINTER_NAME: 'Cozinha' })
+    context.saveConfig({ RESTAURANT_ID: 'store-b', PRINTER_NAME: 'Balcão' })
+    const channel = { on() { return this }, subscribe() { return this } }
+    context.getSupabase = () => ({
+        auth: { getSession: async () => ({ data: { session: {} } }) },
+        channel: () => channel, removeChannel: async () => {},
+    })
+    const routes = []
+    const claims = []
+    context.recoverInterruptedJobs = async () => {}
+    context.checkPrinterAvailability = async () => {}
+    context.getNextJob = async id => ({ id: 'job-' + id, order_id: 'order-' + id })
+    context.buildConfiguredReceipts = async () => ['receipt']
+    context.claimJob = async (id, job) => { claims.push([id, job]); return true }
+    context.printConfiguredCopies = async (_receipt, config) => routes.push(config.PRINTER_NAME)
+    context.updateJob = async () => {}
+    context.waitForPrinterWake = async worker => { worker.stopped = true }
+    const first = context.startPrinterLoop('store-a')
+    await handlers['accounts:switch'](null, 'store-b')
+    await Promise.all([first, context.startPrinterLoop('store-b')])
+    assert.deepEqual(claims.sort(), [['store-a', 'job-store-a'], ['store-b', 'job-store-b']])
+    assert.deepEqual(routes.sort(), ['Balcão', 'Cozinha'])
+})
+
+test('manual printing requires claiming the selected order and marks uncertain output failed', async t => {
+    const { context } = main(t)
+    context.saveConfig({ RESTAURANT_ID: 'store-a', PRINTER_NAME: 'Cozinha' })
+    context.checkPrinterAvailability = async () => {}
+    context.getNextJob = async (id, order) => {
+        assert.equal(id, 'store-a')
+        assert.equal(order, 'selected-order')
+        return { id: 'job', order_id: order }
+    }
+    context.buildConfiguredReceipts = async () => ['receipt']
+    context.claimJob = async () => false
+    context.printConfiguredCopies = async () => assert.fail('an unclaimed job cannot send output')
+    await assert.rejects(context.reprintOrder('selected-order', 'store-a', true), /não está mais aguardando/)
+
+    context.claimJob = async (id, job, attempt, order) => {
+        assert.deepEqual([id, job, attempt, order], ['store-a', 'job', 1, 'selected-order'])
+        return true
+    }
+    context.printConfiguredCopies = async () => { throw context.createOperationError('Conexão interrompida', false) }
+    context.updateJob = async (id, job, patch) => {
+        assert.deepEqual([id, job, patch.status], ['store-a', 'job', 'failed'])
+    }
+    await assert.rejects(context.reprintOrder('selected-order', 'store-a', true), /interrompida/)
+})
+
 test('a disconnected saved USB route resumes unchanged when the device returns', async t => {
     let nextCalls = 0
     let scans = 0
     let pauses = 0
     const config = { RESTAURANT_ID: 'r1', PRINTER_MODE: 'usb', PRINTER_NAME: 'Minha POS-80' }
-    const { context, run } = main(t)
+    const { context } = main(t)
     context.readConfig = () => config
     context.listWindowsPrinters = async () => ++scans === 1
         ? [{ name: 'Other printer' }] : [{ name: config.PRINTER_NAME }]
@@ -540,8 +629,8 @@ test('a disconnected saved USB route resumes unchanged when the device returns',
     context.getSupabase = () => ({ auth: { getSession: async () => ({ data: { session: {} } }) },
         channel: () => channel, removeChannel: async () => {} })
     context.recoverInterruptedJobs = async () => {}
-    context.waitForPrinterWake = async () => { if (++pauses > 1) run('stopPrinterLoop = true') }
-    context.getNextJob = async () => { nextCalls++; run('stopPrinterLoop = true'); return null }
+    context.waitForPrinterWake = async worker => { if (++pauses > 1) worker.stopped = true }
+    context.getNextJob = async () => { nextCalls++; return null }
     await context.startPrinterLoop()
     assert.equal(scans, 2)
     assert.equal(nextCalls, 1)

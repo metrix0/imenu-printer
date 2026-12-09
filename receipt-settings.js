@@ -53,6 +53,8 @@
     }
 
     let saveTimer = null
+    let restaurantId = ''
+    let configRevision = 0
     let activeVia = 1
     let via2Customized = false
     const logoPreviewByVia = { 1: null, 2: null }
@@ -119,6 +121,7 @@
     }
 
     async function loadLogoPreview(via) {
+        const revision = configRevision
         const filePath = value(fieldId(via, 'LOGO_PATH')).trim()
         if (!filePath) {
             logoPreviewByVia[via] = null
@@ -128,8 +131,10 @@
 
         try {
             const result = await window.api.getReceiptLogoPreview(filePath)
+            if (revision !== configRevision || filePath !== value(fieldId(via, 'LOGO_PATH')).trim()) return
             logoPreviewByVia[via] = result?.exists ? result.previewDataUrl : null
         } catch {
+            if (revision !== configRevision || filePath !== value(fieldId(via, 'LOGO_PATH')).trim()) return
             logoPreviewByVia[via] = null
         }
 
@@ -137,8 +142,9 @@
     }
 
     async function selectLogo(via) {
+        const revision = configRevision
         const result = await window.api.selectReceiptLogo()
-        if (!result || result.canceled) return
+        if (!result || result.canceled || revision !== configRevision) return
 
         const pathField = document.getElementById(fieldId(via, 'LOGO_PATH'))
         if (pathField) pathField.value = result.path || ''
@@ -432,7 +438,7 @@
     async function saveSettings() {
         clearTimeout(saveTimer)
         saveTimer = null
-        await window.api.saveConfig(getSettings())
+        await window.api.saveConfig(getSettings(), restaurantId)
     }
 
     function scheduleSave() {
@@ -650,11 +656,11 @@
         renderPreview()
     }
 
-    function setTwoCopies(enabled) {
+    function setTwoCopies(enabled, initialize = true) {
         const tabs = document.getElementById('receiptViaTabs')
         if (tabs) tabs.classList.toggle('hidden', !enabled)
 
-        if (enabled && !via2Customized) {
+        if (enabled && !via2Customized && initialize) {
             copyVia1ToVia2()
         }
 
@@ -686,7 +692,7 @@
         updateLogoControls(2)
         via2Customized = true
         renderPreview()
-        await window.api.saveConfig(resetConfig)
+        await window.api.saveConfig(resetConfig, restaurantId)
     }
 
     async function mount() {
@@ -731,25 +737,6 @@
                 </div>
             </div>
         `
-
-        const config = await window.api.getConfig()
-        const paperWidthField = document.getElementById('RECEIPT_PAPER_WIDTH')
-        if (paperWidthField) {
-            paperWidthField.value =
-                String(config.RECEIPT_PAPER_WIDTH || DEFAULT_PAPER_WIDTH) === '80'
-                    ? '80'
-                    : DEFAULT_PAPER_WIDTH
-        }
-
-        via2Customized = VIA_SUFFIXES.some(suffix =>
-            Object.prototype.hasOwnProperty.call(config, configKey(2, suffix))
-        )
-
-        setViaFields(config, 1)
-        setViaFields(config, 2)
-        updateLogoControls(1)
-        updateLogoControls(2)
-        await Promise.all([loadLogoPreview(1), loadLogoPreview(2)])
 
         document.getElementById('RECEIPT_PAPER_WIDTH')?.addEventListener(
             'change',
@@ -801,9 +788,29 @@
             resetSettings().catch(() => {})
         })
 
-        const copiesEnabled = config.PRINT_TWO_COPIES === true
-        setTwoCopies(copiesEnabled)
-        selectVia(1)
+        window.flushReceiptSettings = () => saveTimer !== null ? saveSettings() : undefined
+        const applyConfig = config => {
+            configRevision++
+            clearTimeout(saveTimer)
+            saveTimer = null
+            restaurantId = config.RESTAURANT_ID
+            document.getElementById('RECEIPT_PAPER_WIDTH').value =
+                String(config.RECEIPT_PAPER_WIDTH) === '80' ? '80' : DEFAULT_PAPER_WIDTH
+            via2Customized = VIA_SUFFIXES.some(suffix =>
+                Object.hasOwn(config, configKey(2, suffix))
+            )
+            for (const via of [1, 2]) {
+                logoPreviewByVia[via] = null
+                setViaFields(config, via)
+                updateLogoControls(via)
+                void loadLogoPreview(via)
+            }
+            setTwoCopies(config.PRINT_TWO_COPIES === true, false)
+            selectVia(1)
+        }
+        window.addEventListener('imenu:account-changed', event => applyConfig(event.detail))
+        const initialConfig = await window.api.getConfig()
+        if (configRevision === 0) applyConfig(initialConfig)
 
         window.addEventListener('imenu:copies-changed', event => {
             setTwoCopies(event.detail?.enabled === true)

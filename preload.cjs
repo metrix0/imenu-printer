@@ -4,16 +4,18 @@ contextBridge.exposeInMainWorld('api', {
     getConfig: () => ipcRenderer.invoke('config:get'),
     isAuthenticated: () => ipcRenderer.invoke('auth:status'),
     onAuthRequired: callback => {
-        ipcRenderer.on('auth:required', () => callback())
+        ipcRenderer.on('auth:required', (_, restaurantId) => callback(restaurantId))
     },
-    saveConfig: config => ipcRenderer.invoke('config:save', config),
+    getAccounts: () => ipcRenderer.invoke('accounts:list'),
+    switchAccount: id => ipcRenderer.invoke('accounts:switch', id),
+    saveConfig: (config, restaurantId) => ipcRenderer.invoke('config:save', config, restaurantId),
     selectReceiptLogo: () => ipcRenderer.invoke('receipt-logo:select'),
     getReceiptLogoPreview: imagePath => ipcRenderer.invoke('receipt-logo:preview', imagePath),
     detectPrinters: () => ipcRenderer.invoke('printers:detect'),
     openBluetoothSettings: () => ipcRenderer.invoke('printers:bluetooth-settings'),
-    testPrinter: config => ipcRenderer.invoke('printer:test', config),
+    testPrinter: (config, restaurantId) => ipcRenderer.invoke('printer:test', config, restaurantId),
     getPrintHistory: () => ipcRenderer.invoke('orders:history'),
-    reprintOrder: orderId => ipcRenderer.invoke('orders:reprint', orderId),
+    reprintOrder: (orderId, restaurantId, manual) => ipcRenderer.invoke('orders:reprint', orderId, restaurantId, manual),
     login: payload => ipcRenderer.invoke('auth:login', payload),
     loginWithGoogle: () => ipcRenderer.invoke('auth:google'),
     logout: () => ipcRenderer.invoke('auth:logout'),
@@ -28,6 +30,6 @@ contextBridge.exposeInMainWorld('api', {
     },
 
     onLog: callback => {
-        ipcRenderer.on('log', (_, message) => callback(message))
+        ipcRenderer.on('log', (_, message, restaurantId) => callback(message, restaurantId))
     },
 })
