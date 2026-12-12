@@ -1,5 +1,5 @@
 const WebSocket = require('ws')
-const { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, nativeImage, shell, Tray, safeStorage } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, nativeImage, net: electronNet, shell, Tray, safeStorage } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const http = require('http')
@@ -176,6 +176,7 @@ function requestJson(url, redirectCount = 0) {
                 Accept: 'application/vnd.github+json',
             },
         }, response => {
+            response.on('error', reject)
             if (
                 response.statusCode >= 300 &&
                 response.statusCode < 400 &&
@@ -236,9 +237,22 @@ function requiredPrinterUpdate() {
         compareVersions(app.getVersion(), remoteUpdatePolicy.minimumVersion) < 0)
 }
 
-async function refreshPrinterConnection() {
+async function requestSystemConfig(url) {
+    // Chromium uses the Windows proxy and certificate settings.
+    const response = await electronNet.fetch(url, {
+        credentials: 'omit',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+    })
+    if (response.status !== 200) throw new Error(`HTTP ${response.status}`)
+    return response.json()
+}
+
+async function refreshPrinterConnection(useSystemNetwork = false) {
     const url = PRINTER_CONFIG_URL + (isLegacyBuild() ? '?edition=legacy' : '')
-    const data = await withTimeout(requestJson(url), 6000, 'Tempo limite ao buscar configuração da impressora.')
+    const data = useSystemNetwork
+        ? await requestSystemConfig(url)
+        : await withTimeout(requestJson(url), 6000, 'Tempo limite ao buscar configuração da impressora.')
     const validated = validPrinterConnection(data)
     if (!validated) throw new Error('Configuração pública inválida.')
 
@@ -262,16 +276,38 @@ async function refreshPrinterConnection() {
 }
 
 async function initializePrinterConnection() {
-    try {
-        await refreshPrinterConnection()
-    } catch (error) {
+    while (true) {
+        try {
+            await refreshPrinterConnection()
+            return true
+        } catch (error) {
+            sendLog('Falha ao buscar configuração: ' + (error.code || error.message))
+        }
         try {
             connectionConfig = validPrinterConnection(JSON.parse(fs.readFileSync(connectionConfigPath, 'utf8')))
         } catch {}
-        if (!connectionConfig) {
-            throw new Error('Não foi possível carregar a configuração da impressora. Verifique a conexão e tente novamente.')
+        if (connectionConfig) {
+            sendLog('Servidor de configuração indisponível. Usando a última configuração pública salva.')
+            return true
         }
-        sendLog('Servidor de configuração indisponível. Usando a última configuração pública salva.')
+
+        try {
+            await refreshPrinterConnection(true)
+            return true
+        } catch (error) {
+            const code = error.message?.match(/ERR_[A-Z_]+|HTTP \d{3}/)?.[0] ||
+                (error.name === 'TimeoutError' ? 'Tempo limite excedido' : 'Resposta indisponível ou inválida')
+            const { response } = await dialog.showMessageBox({
+                type: 'error',
+                title: 'iMenu Impressora',
+                message: 'Não foi possível carregar a configuração da impressora.',
+                detail: `Verifique a conexão com a internet e tente novamente. (${code})`,
+                buttons: ['Tentar novamente', 'Sair'],
+                defaultId: 0,
+                cancelId: 1,
+            })
+            if (response !== 0) return false
+        }
     }
 }
 
@@ -3097,10 +3133,7 @@ app.whenReady().then(async () => {
         }
     }
 
-    try {
-        await initializePrinterConnection()
-    } catch (error) {
-        dialog.showErrorBox('iMenu Impressora', error.message)
+    if (!await initializePrinterConnection()) {
         app.quit()
         return
     }

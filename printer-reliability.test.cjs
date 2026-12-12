@@ -159,6 +159,7 @@ function main(t, overrides = {}) {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     const handlers = {}
     const electron = {
+        net: overrides.electronNet, dialog: overrides.dialog,
         BrowserWindow: overrides.BrowserWindow,
         safeStorage: {
             isEncryptionAvailable: () => true,
@@ -170,7 +171,7 @@ function main(t, overrides = {}) {
         ipcMain: { handle: (name, fn) => { handlers[name] = fn } },
     }
     const context = vm.createContext({
-        Buffer, URL, process, console: { log() {} }, setTimeout, clearTimeout, setInterval,
+        Buffer, URL, AbortSignal, process, console: { log() {} }, setTimeout, clearTimeout, setInterval,
         clearInterval, __dirname,
         require: name => {
             if (name === 'electron') return electron
@@ -1077,4 +1078,64 @@ test('cash change handles Brazilian thousands, decimal dots and exact cash amoun
         assert.equal(result.tenderedCents, expected)
         assert.equal(result.observations.get(item), '')
     }
+})
+
+const publicConnection = { supabaseUrl: 'https://example.org', supabaseAnonKey: 'sb_publishable_test' }
+
+test('first launch recovers after the initial timeout and caches only validated settings', async t => {
+    const { context, dir, run } = main(t, {
+        requestJson: () => new Promise(() => {}),
+        setTimeout: fn => setTimeout(fn, 1),
+        electronNet: { fetch: async (url, options) => {
+            assert.equal(url, run('PRINTER_CONFIG_URL'))
+            assert.equal(options.credentials, 'omit')
+            assert.ok(options.signal instanceof AbortSignal)
+            return { status: 200, json: async () => ({ ...publicConnection,
+                updates: { forceUpdate: true, minimumVersion: '2.0.0', latestVersion: '2.0.0' } }) }
+        } },
+    })
+    assert.equal(await context.initializePrinterConnection(), true)
+    assert.equal(context.requiredPrinterUpdate(), true)
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'connection-config.json'))), publicConnection)
+})
+
+test('offline launch preserves valid cached configuration without waiting for another request', async t => {
+    const { context, dir, run } = main(t, {
+        requestJson: async () => { throw new Error('ENOTFOUND') },
+    })
+    fs.writeFileSync(path.join(dir, 'connection-config.json'), JSON.stringify(publicConnection))
+    assert.equal(await context.initializePrinterConnection(), true)
+    assert.equal(run('connectionConfig.supabaseUrl'), publicConnection.supabaseUrl)
+})
+
+test('bad cache and HTTP failure allow retry without restarting', async t => {
+    let requests = 0
+    let prompts = 0
+    const { context, dir } = main(t, {
+        requestJson: async () => ++requests === 1 ? null : publicConnection,
+        electronNet: { fetch: async () => ({ status: 503 }) },
+        dialog: { showMessageBox: async options => {
+            assert.match(options.detail, /HTTP 503/)
+            assert.equal(options.cancelId, 1)
+            assert.equal(++prompts, 1)
+            return { response: 0 }
+        } },
+    })
+    fs.writeFileSync(path.join(dir, 'connection-config.json'), '{')
+    assert.equal(await context.initializePrinterConnection(), true)
+    assert.equal(requests, 2)
+    assert.equal(prompts, 1)
+})
+
+test('invalid fallback cannot start the app or write cache and Exit stops retrying', async t => {
+    const { context, dir, run } = main(t, {
+        requestJson: async () => { throw new Error('ECONNRESET') },
+        electronNet: { fetch: async () => ({ status: 200, json: async () => ({
+            ...publicConnection, supabaseAnonKey: 'invalid',
+        }) }) },
+        dialog: { showMessageBox: async () => ({ response: 1 }) },
+    })
+    assert.equal(await context.initializePrinterConnection(), false)
+    assert.equal(run('connectionConfig'), null)
+    assert.equal(fs.existsSync(path.join(dir, 'connection-config.json')), false)
 })
