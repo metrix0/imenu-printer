@@ -1,5 +1,5 @@
 const WebSocket = require('ws')
-const { app, BrowserWindow, dialog, ipcMain, Menu, MenuItem, nativeImage, net: electronNet, shell, Tray, safeStorage } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, nativeImage, net: electronNet, shell, Tray, safeStorage } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const http = require('http')
@@ -275,13 +275,65 @@ async function refreshPrinterConnection(useSystemNetwork = false) {
     }
 }
 
+function describeConfigFailure(error) {
+    // Never copy raw messages, URLs, response bodies or keys into support diagnostics.
+    const message = error?.message || ''
+    const http = message.match(/^(?:Falha ao verificar atualização \()?HTTP (\d{3})(?:\)\.)?$/)
+    if (http) return `Resposta do servidor (HTTP ${http[1]})`
+    if (error?.name === 'SyntaxError') return 'Resposta inválida (JSON inválido)'
+    if (message === 'Configuração pública inválida.') return 'Configuração inválida (INVALID_CONFIG)'
+    if (error?.name === 'TimeoutError' || message.startsWith('Tempo limite ao ')) {
+        return 'Tempo limite excedido (ETIMEDOUT)'
+    }
+
+    const chromiumCode = message.match(/^(?:net::)?(ERR_[A-Z0-9_]+)\b/)?.[1]
+    const networkCode = /^(?:E[A-Z0-9_]+|CERT_[A-Z_]+|UNABLE_TO_[A-Z_]+|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN)$/
+    const code = [error?.code, error?.cause?.code, chromiumCode]
+        .find(value => typeof value === 'string' && value.length <= 64 && networkCode.test(value))
+    if (!code) return 'Falha sem código informado'
+    if (/DNS|NAME_NOT_RESOLVED|ENOTFOUND|EAI_/.test(code)) return `Falha de DNS (${code})`
+    if (/CERT|TLS|SSL|ISSUER|SELF_SIGNED/.test(code)) return `Falha de certificado ou TLS (${code})`
+    if (/TIMED?_?OUT/.test(code)) return `Tempo limite excedido (${code})`
+    return `Falha de conexão (${code})`
+}
+
+async function retryPrinterConnection(first, second) {
+    const message = 'Não foi possível carregar a configuração da impressora.'
+    const diagnostics = [
+        `iMenu Impressora ${app.getVersion()}`,
+        `1. Conexão direta — ${first}`,
+        `2. Conexão do sistema — ${second}`,
+    ].join('\n')
+    let hint = 'Verifique a conexão ou copie o diagnóstico para o suporte.'
+    while (true) {
+        const { response } = await dialog.showMessageBox({
+            type: 'error',
+            title: 'iMenu Impressora',
+            message,
+            detail: diagnostics + '\n\n' + hint,
+            buttons: ['Tentar novamente', 'Sair', 'Copiar diagnóstico'],
+            defaultId: 0,
+            cancelId: 1,
+        })
+        if (response !== 2) return response === 0
+        try {
+            clipboard.writeText(message + '\n' + diagnostics)
+            hint = 'Diagnóstico copiado. Envie ao suporte do iMenu.'
+        } catch {
+            hint = 'Não foi possível copiar. Envie uma foto desta tela ao suporte.'
+        }
+    }
+}
+
 async function initializePrinterConnection() {
     while (true) {
+        let firstFailure
         try {
             await refreshPrinterConnection()
             return true
         } catch (error) {
-            sendLog('Falha ao buscar configuração: ' + (error.code || error.message))
+            firstFailure = describeConfigFailure(error)
+            sendLog('Falha ao buscar configuração: ' + firstFailure)
         }
         try {
             connectionConfig = validPrinterConnection(JSON.parse(fs.readFileSync(connectionConfigPath, 'utf8')))
@@ -295,18 +347,7 @@ async function initializePrinterConnection() {
             await refreshPrinterConnection(true)
             return true
         } catch (error) {
-            const code = error.message?.match(/ERR_[A-Z_]+|HTTP \d{3}/)?.[0] ||
-                (error.name === 'TimeoutError' ? 'Tempo limite excedido' : 'Resposta indisponível ou inválida')
-            const { response } = await dialog.showMessageBox({
-                type: 'error',
-                title: 'iMenu Impressora',
-                message: 'Não foi possível carregar a configuração da impressora.',
-                detail: `Verifique a conexão com a internet e tente novamente. (${code})`,
-                buttons: ['Tentar novamente', 'Sair'],
-                defaultId: 0,
-                cancelId: 1,
-            })
-            if (response !== 0) return false
+            if (!await retryPrinterConnection(firstFailure, describeConfigFailure(error))) return false
         }
     }
 }

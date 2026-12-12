@@ -159,7 +159,7 @@ function main(t, overrides = {}) {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     const handlers = {}
     const electron = {
-        net: overrides.electronNet, dialog: overrides.dialog,
+        net: overrides.electronNet, dialog: overrides.dialog, clipboard: overrides.clipboard,
         BrowserWindow: overrides.BrowserWindow,
         safeStorage: {
             isEncryptionAvailable: () => true,
@@ -1138,4 +1138,59 @@ test('invalid fallback cannot start the app or write cache and Exit stops retryi
     assert.equal(await context.initializePrinterConnection(), false)
     assert.equal(run('connectionConfig'), null)
     assert.equal(fs.existsSync(path.join(dir, 'connection-config.json')), false)
+})
+
+test('copy includes both startup failures and version without secrets or an automatic retry', async t => {
+    let copied
+    let requests = 0
+    const dialogs = []
+    const { context } = main(t, {
+        requestJson: async () => {
+            if (++requests > 1) return publicConnection
+            throw Object.assign(new Error('getaddrinfo ENOTFOUND private.host'), { code: 'ENOTFOUND' })
+        },
+        electronNet: { fetch: async () => { throw Error('net::ERR_CERT_DATE_INVALID at https://private.host/?key=secret') } },
+        clipboard: { writeText: text => { copied = text } },
+        dialog: { showMessageBox: async options => {
+            dialogs.push(options)
+            assert.equal(requests, 1)
+            return { response: dialogs.length === 1 ? options.buttons.indexOf('Copiar diagnóstico') : 0 }
+        } },
+    })
+    assert.equal(await context.initializePrinterConnection(), true)
+    assert.equal(requests, 2)
+    assert.equal(dialogs.length, 2)
+    assert.match(dialogs[1].detail, /Diagnóstico copiado/)
+    for (const text of [dialogs[0].detail, copied]) {
+        assert.match(text, /iMenu Impressora 1\.4\.4/)
+        assert.match(text, /DNS \(ENOTFOUND\)\n.*TLS \(ERR_CERT_DATE_INVALID\)/)
+        assert.doesNotMatch(text, /private|secret|https:/)
+    }
+})
+
+test('diagnostics distinguish timeout, HTTP, invalid configuration, JSON and unknown errors', t => {
+    const { context } = main(t)
+    const describe = context.describeConfigFailure
+    assert.match(describe(Error('Tempo limite ao buscar configuração da impressora.')), /ETIMEDOUT/)
+    assert.match(describe({ name: 'TimeoutError' }), /ETIMEDOUT/)
+    assert.match(describe(Error('Falha ao verificar atualização (HTTP 502).')), /HTTP 502/)
+    assert.match(describe(Error('Configuração pública inválida.')), /INVALID_CONFIG/)
+    assert.match(describe(SyntaxError('private response')), /JSON inválido/)
+    assert.match(describe({ cause: { code: 'ECONNRESET' } }), /ECONNRESET/)
+    assert.equal(describe(Error('private response')), 'Falha sem código informado')
+})
+
+test('clipboard failure leaves the same diagnosis available and allows exit', async t => {
+    let prompts = 0
+    const { context } = main(t, {
+        clipboard: { writeText: () => { throw Error('busy') } },
+        dialog: { showMessageBox: async options => {
+            if (++prompts === 1) return { response: 2 }
+            assert.match(options.detail, /ENOTFOUND/)
+            assert.match(options.detail, /Não foi possível copiar/)
+            return { response: options.cancelId }
+        } },
+    })
+    assert.equal(await context.retryPrinterConnection('ENOTFOUND', 'HTTP 503'), false)
+    assert.equal(prompts, 2)
 })
