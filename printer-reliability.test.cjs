@@ -216,7 +216,7 @@ function renderer(functions, extras = {}) {
         window: { dispatchEvent() {} }, CustomEvent: class {},
         ...extras,
     })
-    vm.runInContext("let currentConfig = {}; let printerSelectionRevision = 0; let printerEditorId = 'primary'; let printerRoutes = { primary: {}, secondary: null }; const fields = ['PRINTER_MODE', 'PRINTER_NAME', 'PRINTER_COM_PORT', 'PRINTER_IP', 'PRINTER_PORT', 'PRINT_TWO_COPIES'];", context)
+    vm.runInContext("let currentConfig = {}; let printerUi = { primary: {devices: [], revision: 0}, secondary: {devices: [], revision: 0} }; let printerRoutes = { primary: {}, secondary: null }; let viaPrinters = ['primary', 'primary']; const fields = ['PRINTER_MODE', 'PRINTER_NAME', 'PRINTER_COM_PORT', 'PRINTER_IP', 'PRINTER_PORT', 'PRINT_TWO_COPIES'];", context)
     for (const name of functions) {
         const start = rendererSource.indexOf('    function ' + name + '(')
         const rest = rendererSource.slice(start)
@@ -227,7 +227,7 @@ function renderer(functions, extras = {}) {
 }
 
 test('saved USB and COM selections survive hydration before discovery and an unrelated save', () => {
-    const { context, elements } = renderer(['setPrinterOption', 'setFormConfig', 'getFormConfig'])
+    const { context, elements } = renderer(['printerField', 'extractPrinterRoute', 'hydratePrinter', 'setPrinterOption', 'setFormConfig', 'getFormConfig'])
     context.setFormConfig({ PRINTER_MODE: 'usb', PRINTER_NAME: 'Cozinha á', PRINTER_COM_PORT: 'COM7',
         PRINTER_BAUD_RATE: 115200, CONNECT_TIMEOUT_MS: 9000 })
     elements.PRINT_TWO_COPIES.checked = true
@@ -1279,4 +1279,17 @@ test('receipt construction uses each selected transport and its own paper settin
     }
     assert.deepEqual(Array.from(await context.buildConfiguredReceipts(null, 'order', config)), ['via 1', 'via 2'])
     assert.deepEqual(builds, [['order', 'Caixa', 'escpos', undefined, 1], ['order', 'Cozinha', 'windows', 80, 2]])
+})
+
+
+test('copy history counts actual outputs, preserves partial failures and replaces retry outcomes', async t => {
+    const { context } = main(t)
+    context.printerApi = async () => ({ history: [{order_id: 'order', status: 'failed'}, {order_id: 'old', status: 'printed'}] })
+    context.recordCopyHistory('store', 'order', 'job', ['sent', 'pending'], true)
+    context.recordCopyHistory('store', 'order', 'job', ['sent', 'uncertain'])
+    context.recordCopyHistory('store', 'order', 'reprint', ['sent'])
+    const result = await context.getRecentPrintHistory('store')
+    assert.equal(result.history[0].copy_counts.printed, 2)
+    assert.equal(result.history[0].copy_counts.failed, 1)
+    assert.equal(result.history[1].copy_counts, undefined)
 })

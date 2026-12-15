@@ -434,13 +434,10 @@
 
         .field { margin-top: 14px; }
         .printerPrimaryField { margin-top: 0; }
-        #printerEditorField:not(.hidden) + .printerPrimaryField { margin-top: 14px; }
-        #printerSection .cardHeader { flex-wrap: wrap; }
-        #printerSection .cardHeader button { flex-shrink: 0; }
         .printerActions { margin-top: 12px; }
         .printerHelpPanel { margin-top: 12px; }
         .printerHelpPanel .buttonRow { margin-top: 10px; }
-        .printerAdvanced { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+        .printerAdvanced { margin-top: 18px; }
         .printerAdvancedToggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 11px 13px; border-color: var(--border); background: var(--surface-muted); color: var(--text); text-align: left; }
         .printerAdvancedToggle:hover:not(:disabled) { border-color: var(--border); background: #e8ebee; }
         .printerAdvancedToggle svg { flex: 0 0 auto; transition: transform 220ms ease; }
@@ -611,6 +608,7 @@
         }
 
         .printHistoryInfo { min-width: 0; }
+        .printHistoryStatuses { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
 
         .printHistoryOrder {
             margin: 0;
@@ -736,6 +734,9 @@
             border-radius: var(--radius);
             background: var(--background);
         }
+
+        .receiptLogoControls > .receiptFieldsGrid { margin-top: 12px; }
+        #receiptPaperPrinterRow.hasPrinter .receiptPaperWidthField { max-width: none; }
 
         .receiptLogoFileRow {
             display: grid;
@@ -1088,16 +1089,9 @@
             <section id="printerSection" class="card">
                 <div class="cardHeader">
                     <div>
-                        <h2 class="cardTitle">Impressoras</h2>
-                        <p class="cardDescription">Configure as impressoras conectadas a este computador.</p>
+                        <h2 id="printerTitle" class="cardTitle">Impressoras</h2>
+                        <p id="printerDescription" class="cardDescription">Configure as impressoras conectadas a este computador.</p>
                     </div>
-                    <button id="addPrinterButton" class="soft" type="button" onclick="addPrinter()">+ Adicionar impressora</button>
-                </div>
-
-                <div id="printerEditorField" class="field hidden">
-                    <label for="printerEditor">Configurar impressora</label>
-                    <select id="printerEditor" onchange="switchPrinterEditor()"></select>
-                    <div id="removePrinterRow" class="buttonRow hidden"><button class="soft" type="button" onclick="removePrinter()">Remover impressora adicional</button></div>
                 </div>
                 <div class="field printerPrimaryField">
                     <label for="PRINTER_DEVICE">Sua impressora</label>
@@ -1122,7 +1116,6 @@
                         <option value="escpos">Impressora de comandas (ESC/POS)</option>
                         <option value="windows">Driver do Windows (etiquetas e outras impressoras)</option>
                     </select>
-                    <p id="windowsDriverHelp" class="connectionHelp hidden">Para usar o driver, selecione em Sua impressora uma impressora instalada no Windows.</p>
                 </div>
                 <div id="windowsPaperFields" class="hidden">
                     <div class="grid2">
@@ -1199,6 +1192,10 @@
                     </div>
                 </div>
 
+                <div id="addPrinterRow" class="buttonRow">
+                    <button id="addPrinterButton" class="soft" type="button" onclick="addPrinter()">+ Adicionar impressora</button>
+                </div>
+                <div id="primaryCopiesMount">
                 <label class="checkboxOption printerCopies" for="PRINT_TWO_COPIES">
                     <input id="PRINT_TWO_COPIES" type="checkbox" onchange="handleCopiesChange();" />
                     <span class="checkboxOptionText">
@@ -1206,15 +1203,117 @@
                         <span class="checkboxOptionDescription">Ative para configurar e imprimir a Via 1 e a Via 2 separadamente.</span>
                     </span>
                 </label>
-                <div id="printerViaFields" class="grid2 hidden">
+                </div>
+            </section>
+
+            <section id="printerSection2" class="card hidden">
+                <div class="cardHeader">
+                    <div>
+                        <h2 class="cardTitle">Impressora 2</h2>
+                        <p class="cardDescription">Configure a impressora 2 conectada a este computador.</p>
+                    </div>
+                </div>
+                <div class="field printerPrimaryField">
+                    <label for="PRINTER_DEVICE2">Sua impressora</label>
+                    <select id="PRINTER_DEVICE2" onchange="selectDiscoveredPrinter('secondary')">
+                        <option value="">Procurando impressoras...</option>
+                    </select>
+                    <p id="printerDiscoveryStatus2" class="connectionHelp" role="status">Buscando impressoras disponíveis no Windows...</p>
+                    <div id="windowsPrintHint2" class="hidden printerHelpPanel">
+                        <button type="button" onclick="tryWindowsDriver('secondary')">Modo de Impressão: Driver do Windows</button>
+                    </div>
+                    <div id="printerBluetoothHelp2" class="hidden printerHelpPanel">
+                        <p class="connectionHelp">Se a impressora usa Bluetooth, confira o pareamento nas configurações do Windows. Se usa USB, verifique o cabo. Depois procure novamente. Não é necessário reinstalar o iMenu.</p>
+                        <div class="buttonRow">
+                            <button class="soft" type="button" onclick="openBluetoothSettings('secondary')">Abrir Bluetooth do Windows</button>
+                            <button class="soft" type="button" onclick="detectPrinters('secondary')">Verificar novamente</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="PRINTER_RENDER_MODE2">Modo de impressão</label>
+                    <select id="PRINTER_RENDER_MODE2" onchange="changePrintMode('secondary')">
+                        <option value="escpos">Impressora de comandas (ESC/POS)</option>
+                        <option value="windows">Driver do Windows (etiquetas e outras impressoras)</option>
+                    </select>
+                </div>
+                <div id="windowsPaperFields2" class="hidden">
+                    <div class="grid2">
+                        <div class="field">
+                            <label for="WINDOWS_PAPER_WIDTH_MM2">Largura do papel (mm)</label>
+                            <input id="WINDOWS_PAPER_WIDTH_MM2" type="number" min="20" max="216" step="0.1" value="58" onchange="saveWindowsPaper('secondary')" />
+                        </div>
+                        <div class="field">
+                            <label for="WINDOWS_PAPER_HEIGHT_MM2">Altura da etiqueta / página (mm)</label>
+                            <input id="WINDOWS_PAPER_HEIGHT_MM2" type="number" min="20" max="2000" step="0.1" value="150" onchange="saveWindowsPaper('secondary')" />
+                        </div>
+                    </div>
                     <div class="field">
-                        <label for="PRINTER_VIA_1">Impressora da 1ª via</label>
-                        <select id="PRINTER_VIA_1" onchange="changeViaPrinter()"></select>
+                        <label for="WINDOWS_MARGIN_MM2">Margens (mm)</label>
+                        <input id="WINDOWS_MARGIN_MM2" type="number" min="0" max="10" step="0.1" value="2" onchange="saveWindowsPaper('secondary')" />
+                        <p class="connectionHelp">Use o tamanho do papel configurado no driver do Windows. Comandas longas continuam na próxima etiqueta ou página.</p>
                     </div>
-                    <div id="printerVia2Field" class="field">
-                        <label for="PRINTER_VIA_2">Impressora da 2ª via</label>
-                        <select id="PRINTER_VIA_2" onchange="changeViaPrinter()"></select>
+                </div>
+                <div class="buttonRow printerActions">
+                    <button class="soft" type="button" onclick="detectPrinters('secondary')">Procurar novamente</button>
+                    <button type="button" id="printerTestButton2" onclick="testPrinter('secondary')">Testar impressão</button>
+                </div>
+
+
+                <div class="printerAdvanced">
+                    <button id="advancedPrinterToggle2" class="printerAdvancedToggle" type="button" aria-expanded="false" aria-controls="advancedPrinterFields2" onclick="toggleAdvancedPrinterSettings('secondary')">
+                        Configuração avançada (opcional)
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <div id="advancedPrinterFields2" class="printerAdvancedContent" aria-hidden="true" inert>
+                        <div class="printerAdvancedInner">
+                <div class="field">
+                    <label for="PRINTER_MODE2">Tipo de conexão</label>
+                    <select id="PRINTER_MODE2" onchange="updateModeVisibility('secondary'); manualPrinterChange('secondary'); updatePrinterStatus('secondary');">
+                        <option value="bluetooth">Bluetooth</option>
+                        <option value="usb">USB</option>
+                        <option value="ethernet">Rede / Wi-Fi</option>
+                    </select>
+                </div>
+
+                <div id="bluetoothFields2">
+                    <div class="field">
+                        <label for="PRINTER_COM_PORT2">Impressora Bluetooth</label>
+                        <select id="PRINTER_COM_PORT2" onchange="manualPrinterChange('secondary'); updatePrinterStatus('secondary');"></select>
+                        <p class="connectionHelp">Selecione a porta COM da impressora pareada no Windows.</p>
                     </div>
+                </div>
+
+                <div id="usbFields2">
+                    <div class="field">
+                        <label for="PRINTER_NAME2">Impressora USB</label>
+                        <select id="PRINTER_NAME2" onchange="manualPrinterChange('secondary'); updatePrinterStatus('secondary');"></select>
+                    </div>
+                </div>
+
+                <div id="ethernetFields2">
+                    <div class="grid2">
+                        <div class="field">
+                            <label for="PRINTER_IP2">IP da impressora</label>
+                            <input id="PRINTER_IP2" placeholder="192.168.0.50" onchange="manualPrinterChange('secondary'); updatePrinterStatus('secondary');" />
+                        </div>
+
+                        <div class="field">
+                            <label for="PRINTER_PORT2">Porta</label>
+                            <input id="PRINTER_PORT2" type="number" placeholder="9100" onchange="manualPrinterChange('secondary'); updatePrinterStatus('secondary');" />
+                        </div>
+                    </div>
+                </div>
+
+                    <div class="buttonRow">
+                        <button class="soft" type="button" onclick="saveConfig('secondary')">Salvar configuração avançada</button>
+                    </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="buttonRow">
+                    <button class="soft" type="button" onclick="removePrinter()">Remover impressora</button>
                 </div>
             </section>
 
@@ -1271,7 +1370,6 @@
     ]
 
     let currentConfig = {}
-    let printerEditorId = 'primary'
     let printerRoutes = { primary: {}, secondary: null }
     let viaPrinters = ['primary', 'primary']
     let currentUpdateStatus = null
@@ -1284,9 +1382,7 @@
     let signingIn = false
     let returnAccountId = ''
 
-    let discoveredPrinters = []
-    let printerDiscoveryInProgress = null
-    let printerSelectionRevision = 0
+    const printerUi = { primary: { devices: [], scan: null, revision: 0 }, secondary: { devices: [], scan: null, revision: 0 } }
     let configSaveChain = Promise.resolve()
     let printerConnectionIssue = ''
 
@@ -1295,10 +1391,8 @@
             .map(key => [key, config[key]]))
     }
 
-    function routeLabel(route, id) {
-        const name = route?.PRINTER_MODE === 'usb' ? route.PRINTER_NAME :
-            route?.PRINTER_MODE === 'ethernet' ? route.PRINTER_IP : route?.PRINTER_COM_PORT
-        return name || (id === 'primary' ? 'Impressora 1' : 'Impressora 2')
+    function printerField(key, routeId = 'primary') {
+        return document.getElementById(key + (routeId === 'secondary' ? '2' : ''))
     }
 
     function isRouteConfigured(route) {
@@ -1308,51 +1402,29 @@
     }
 
     function renderPrinterSelectors() {
-        const editor = document.getElementById('printerEditor')
-        if (!editor) return
         const multiple = Boolean(printerRoutes.secondary)
-        const ids = multiple ? ['primary', 'secondary'] : ['primary']
-        for (const [element, selected] of [[editor, printerEditorId],
-            [document.getElementById('PRINTER_VIA_1'), viaPrinters[0]],
-            [document.getElementById('PRINTER_VIA_2'), viaPrinters[1]]]) {
-            element.replaceChildren(...ids.map(id => {
-                const option = new Option(routeLabel(printerRoutes[id], id), id)
-                option.disabled = element !== editor && id !== selected && !isRouteConfigured(printerRoutes[id])
-                return option
-            }))
-            element.value = ids.includes(selected) ? selected : 'primary'
-        }
-        document.getElementById('printerEditorField').classList.toggle('hidden', !multiple)
-        document.getElementById('addPrinterButton').classList.toggle('hidden', multiple)
-        document.getElementById('removePrinterRow').classList.toggle('hidden', printerEditorId !== 'secondary')
-        document.getElementById('printerViaFields').classList.toggle('hidden', !multiple)
-        document.getElementById('printerVia2Field').classList.toggle('hidden', !document.getElementById('PRINT_TWO_COPIES').checked)
+        document.getElementById('printerTitle').textContent = multiple ? 'Impressora 1' : 'Impressoras'
+        document.getElementById('printerDescription').textContent = multiple
+            ? 'Configure a impressora 1 conectada a este computador.'
+            : 'Configure as impressoras conectadas a este computador.'
+        document.getElementById('printerSection2').classList.toggle('hidden', !multiple)
+        document.getElementById('addPrinterRow').classList.toggle('hidden', multiple)
+        window.dispatchEvent(new CustomEvent('imenu:print-mode-changed'))
     }
 
-    function loadPrinterEditor(id) {
-        printerSelectionRevision++
-        printerDiscoveryInProgress = null
-        printerEditorId = id
-        printerConnectionIssue = ''
-        const route = printerRoutes[id]
+    function hydratePrinter(routeId, route) {
         for (const key of fields.filter(key => key !== 'PRINT_TWO_COPIES')) {
-            const element = document.getElementById(key)
+            const element = printerField(key, routeId)
+            if (!element) continue
             if (key === 'PRINTER_NAME' || key === 'PRINTER_COM_PORT') setPrinterOption(element, route[key], route[key])
-            element.value = route[key] ?? ''
+            if (route[key] !== undefined && route[key] !== null) element.value = route[key]
+            else if (key === 'PRINTER_NAME' || key === 'PRINTER_COM_PORT' || key === 'PRINTER_IP') element.value = ''
         }
-        document.getElementById('PRINTER_DEVICE').value = ''
-        showPrinterBluetoothHelp(false)
-        renderPrinterSelectors()
-        updateModeVisibility()
-        updatePrinterStatus()
-        void detectPrinters()
-    }
-
-    function switchPrinterEditor() {
-        const id = document.getElementById('printerEditor').value
-        if (id === printerEditorId || !printerRoutes[id]) return
-        printerRoutes[printerEditorId] = extractPrinterRoute(getFormConfig())
-        loadPrinterEditor(id)
+        if (printerField('PRINTER_DEVICE', routeId)) {
+            printerField('PRINTER_DEVICE', routeId).value = ''
+            showPrinterBluetoothHelp(false, routeId)
+            updateModeVisibility(routeId)
+        }
     }
 
     function addPrinter() {
@@ -1361,37 +1433,46 @@
         printerRoutes.secondary = { ...printerRoutes.primary, PRINTER_MODE: 'bluetooth',
             PRINTER_RENDER_MODE: 'escpos', PRINTER_NAME: '', PRINTER_COM_PORT: '', PRINTER_IP: '',
             PRINTER_PORT: 9100, PRINTER_BAUD_RATE: 9600 }
-        loadPrinterEditor('secondary')
+        hydratePrinter('secondary', printerRoutes.secondary)
+        renderPrinterSelectors()
         saveConfig().catch(error => discoveryMessage('Não foi possível adicionar a impressora. ' + error.message))
+        void detectPrinters('secondary')
     }
 
     function removePrinter() {
         if (!printerRoutes.secondary) return
+        printerUi.secondary.revision++
+        printerUi.secondary.scan = null
+        printerUi.secondary.devices = []
         printerRoutes.secondary = null
         viaPrinters = ['primary', 'primary']
-        loadPrinterEditor('primary')
+        renderPrinterSelectors()
         saveConfig().catch(error => discoveryMessage('Não foi possível remover a impressora. ' + error.message))
     }
 
-    function changeViaPrinter() {
-        viaPrinters = [document.getElementById('PRINTER_VIA_1').value, document.getElementById('PRINTER_VIA_2').value]
-        window.dispatchEvent(new CustomEvent('imenu:print-mode-changed'))
-        saveConfig().catch(error => discoveryMessage('Não foi possível salvar as vias. ' + error.message))
+    window.getReceiptPrinterOptions = via => ({
+        multiple: Boolean(printerRoutes.secondary),
+        selected: viaPrinters[via - 1] || 'primary',
+        secondaryConfigured: isRouteConfigured(printerRoutes.secondary),
+        primaryConfigured: isRouteConfigured(printerRoutes.primary),
+    })
+
+    window.changeReceiptPrinter = (via, routeId) => {
+        if (routeId !== 'primary' && (routeId !== 'secondary' || !printerRoutes.secondary)) return
+        viaPrinters[via - 1] = routeId
+        saveConfig().catch(error => discoveryMessage('Não foi possível salvar a via. ' + error.message))
     }
 
-    window.getViaPrinterConfig = via => {
-        const id = viaPrinters[via - 1] || 'primary'
-        return id === printerEditorId ? getFormConfig() : printerRoutes[id]
+    window.getViaPrinterConfig = via => getFormConfig(viaPrinters[via - 1] || 'primary')
+
+    function discoveryMessage(message, routeId = 'primary') {
+        printerField('printerDiscoveryStatus', routeId).textContent = message
     }
 
-    function discoveryMessage(message) {
-        document.getElementById('printerDiscoveryStatus').textContent = message
-    }
-
-    function showPrinterBluetoothHelp(visible) {
-        document.getElementById('printerBluetoothHelp').classList.toggle('hidden', !visible)
-        document.getElementById('printerTestButton').disabled =
-            visible || !isPrinterConfigured()
+    function showPrinterBluetoothHelp(visible, routeId = 'primary') {
+        printerField('printerBluetoothHelp', routeId).classList.toggle('hidden', !visible)
+        printerField('printerTestButton', routeId).disabled =
+            visible || !isPrinterConfigured(routeId)
     }
 
     function setPrinterOption(select, value, label) {
@@ -1405,84 +1486,84 @@
         select.value = value
     }
 
-    async function selectDiscoveredPrinter() {
-        printerSelectionRevision++
-        const id = document.getElementById('PRINTER_DEVICE').value
-        const printer = discoveredPrinters.find(item => item.id === id)
+    async function selectDiscoveredPrinter(routeId = 'primary') {
+        printerUi[routeId].revision++
+        const id = printerField('PRINTER_DEVICE', routeId).value
+        const printer = printerUi[routeId].devices.find(item => item.id === id)
         if (!printer) {
-            showPrinterBluetoothHelp(false)
+            showPrinterBluetoothHelp(false, routeId)
             return
         }
         if (!printer.ready) {
-            showPrinterBluetoothHelp(true)
-            discoveryMessage(printer.name + ' está pareada, mas não possui uma conexão de impressão pronta. Siga a orientação abaixo.')
+            showPrinterBluetoothHelp(true, routeId)
+            discoveryMessage(printer.name + ' está pareada, mas não possui uma conexão de impressão pronta. Siga a orientação abaixo.', routeId)
             updatePrinterStatus()
             return
         }
 
-        const mode = document.getElementById('PRINTER_MODE')
+        const mode = printerField('PRINTER_MODE', routeId)
         printerConnectionIssue = ''
         mode.value = printer.mode
         if (printer.mode === 'usb') {
-            setPrinterOption(document.getElementById('PRINTER_NAME'), printer.printerName, printer.name)
+            setPrinterOption(printerField('PRINTER_NAME', routeId), printer.printerName, printer.name)
         } else {
-            setPrinterOption(document.getElementById('PRINTER_COM_PORT'), printer.comPort, printer.name)
+            setPrinterOption(printerField('PRINTER_COM_PORT', routeId), printer.comPort, printer.name)
         }
-        updateModeVisibility()
-        showPrinterBluetoothHelp(false)
+        updateModeVisibility(routeId)
+        showPrinterBluetoothHelp(false, routeId)
         await saveConfig()
-        discoveryMessage('Impressora selecionada: ' + printer.name + '. Clique em Testar impressão para confirmar.')
+        discoveryMessage('Impressora selecionada: ' + printer.name + '. Clique em Testar impressão para confirmar.', routeId)
     }
 
-    async function openBluetoothSettings() {
+    async function openBluetoothSettings(routeId = 'primary') {
         try {
             await window.api.openBluetoothSettings()
-            discoveryMessage('Nas configurações do Windows, confira se a impressora tem uma conexão de impressão. Depois clique em Verificar novamente.')
+            discoveryMessage('Nas configurações do Windows, confira se a impressora tem uma conexão de impressão. Depois clique em Verificar novamente.', routeId)
         } catch {
-            discoveryMessage('Não foi possível abrir o Bluetooth automaticamente. Abra Bluetooth nas configurações do Windows.')
+            discoveryMessage('Não foi possível abrir o Bluetooth automaticamente. Abra Bluetooth nas configurações do Windows.', routeId)
         }
     }
 
-    function manualPrinterChange() {
-        printerSelectionRevision++
+    function manualPrinterChange(routeId = 'primary') {
+        printerUi[routeId].revision++
         printerConnectionIssue = ''
-        document.getElementById('PRINTER_DEVICE').value = ''
-        showPrinterBluetoothHelp(false)
-        saveConfig().catch(error => discoveryMessage('Não foi possível salvar a impressora. Tente novamente. ' + (error?.message || '')))
+        printerField('PRINTER_DEVICE', routeId).value = ''
+        showPrinterBluetoothHelp(false, routeId)
+        saveConfig().catch(error => discoveryMessage('Não foi possível salvar a impressora. Tente novamente. ' + (error?.message || ''), routeId))
     }
 
-    function changePrintMode() {
-        printerSelectionRevision++
-        updateModeVisibility()
-        saveWindowsPaper()
+    function changePrintMode(routeId = 'primary') {
+        printerUi[routeId].revision++
+        updateModeVisibility(routeId)
+        saveWindowsPaper(routeId)
     }
 
-    function tryWindowsDriver() {
-        if (document.getElementById('PRINTER_MODE').value !== 'usb') return
-        document.getElementById('PRINTER_RENDER_MODE').value = 'windows'
-        changePrintMode()
-        const width = document.getElementById('WINDOWS_PAPER_WIDTH_MM')
+    function tryWindowsDriver(routeId = 'primary') {
+        if (printerField('PRINTER_MODE', routeId).value !== 'usb') return
+        printerField('PRINTER_RENDER_MODE', routeId).value = 'windows'
+        changePrintMode(routeId)
+        const width = printerField('WINDOWS_PAPER_WIDTH_MM', routeId)
         width.scrollIntoView({ behavior: 'smooth', block: 'center' })
         width.focus({ preventScroll: true })
     }
 
-    function saveWindowsPaper() {
+    function saveWindowsPaper(routeId = 'primary') {
         window.dispatchEvent(new CustomEvent('imenu:print-mode-changed'))
-        if (document.getElementById('PRINTER_RENDER_MODE').value === 'windows') {
+        if (printerField('PRINTER_RENDER_MODE', routeId).value === 'windows') {
             const ids = ['WINDOWS_PAPER_WIDTH_MM', 'WINDOWS_PAPER_HEIGHT_MM', 'WINDOWS_MARGIN_MM']
             for (const id of ids) {
-                const input = document.getElementById(id)
+                const input = printerField(id, routeId)
                 if (!input.value || !input.reportValidity()) return
             }
-            const width = Number(document.getElementById(ids[0]).value)
-            const height = Number(document.getElementById(ids[1]).value)
-            const margin = Number(document.getElementById(ids[2]).value)
+            const width = Number(printerField(ids[0], routeId).value)
+            const height = Number(printerField(ids[1], routeId).value)
+            const margin = Number(printerField(ids[2], routeId).value)
             if (Math.min(width, height) - 2 * margin < 10) {
-                discoveryMessage('Reduza as margens para deixar ao menos 10 mm de área de impressão.')
+                discoveryMessage('Reduza as margens para deixar ao menos 10 mm de área de impressão.', routeId)
                 return
             }
         }
-        saveConfig().catch(error => discoveryMessage('Não foi possível salvar o modo de impressão. ' + (error?.message || '')))
+        saveConfig().catch(error => discoveryMessage('Não foi possível salvar o modo de impressão. ' + (error?.message || ''), routeId))
     }
 
 
@@ -1634,12 +1715,19 @@
                     printed: 'Enviado à impressora',
                     failed: 'Falhou',
                 }
-                const status = document.createElement('span')
-                status.className = `printHistoryStatus ${row.status || 'printed'}`
-                status.textContent = statusLabels[row.status] || 'Enviado à impressora'
+                const statuses = document.createElement('div')
+                statuses.className = 'printHistoryStatuses'
+                const counts = row.copy_counts
+                for (const [key, label] of Object.entries(statusLabels)) {
+                    if (counts ? !(counts[key] > 0) : key !== row.status) continue
+                    const status = document.createElement('span')
+                    status.className = `printHistoryStatus ${key}`
+                    status.textContent = counts ? `${label}: ${counts[key]}` : label
+                    statuses.appendChild(status)
+                }
 
                 info.append(order, customer)
-                item.append(info, status)
+                item.append(info, statuses)
 
                 const manual = !automaticPrinting && row.status === 'queued'
                 if (manual || row.status === 'printed' || row.status === 'failed') {
@@ -1831,7 +1919,7 @@
         if (config.RESTAURANT_ID && await window.api.isAuthenticated()) {
             setFormConfig(config)
             showApp(config)
-            await detectPrinters()
+            await Promise.all([detectPrinters(), ...(printerRoutes.secondary ? [detectPrinters('secondary')] : [])])
         } else {
             const accounts = await window.api.getAccounts()
             showLogin({
@@ -1865,62 +1953,38 @@
         void loadPrintHistory()
     }
 
-    function isPrinterConfigured() {
-        const mode = document.getElementById('PRINTER_MODE').value
-
-        if (mode === 'bluetooth') {
-            return Boolean(document.getElementById('PRINTER_COM_PORT').value)
-        }
-
-        if (mode === 'usb') {
-            return Boolean(document.getElementById('PRINTER_NAME').value)
-        }
-
-        if (mode === 'ethernet') {
-            return Boolean(
-                document.getElementById('PRINTER_IP').value &&
-                document.getElementById('PRINTER_PORT').value
-            )
-        }
-
-        return false
+    function isPrinterConfigured(routeId = 'primary') {
+        return isRouteConfigured(getFormConfig(routeId))
     }
+
 
     function updatePrinterStatus() {
         const status = document.getElementById('printerStatus')
         if (!status) return
-
-        const chosen = discoveredPrinters.find(item => item.id === document.getElementById('PRINTER_DEVICE').value)
-        if (printerConnectionIssue) {
-            status.textContent = 'Impressora indisponível'
-            status.classList.remove('active')
-            status.classList.add('inactive')
-        } else if (chosen && !chosen.ready) {
-            status.textContent = 'Bluetooth precisa ser configurado'
-            status.classList.remove('active')
-            status.classList.add('inactive')
-        } else if (isPrinterConfigured()) {
-            status.textContent = 'Impressora configurada'
-            status.classList.remove('inactive')
-            status.classList.add('active')
-        } else {
-            status.textContent = 'Impressora não configurada'
-            status.classList.remove('active')
-            status.classList.add('inactive')
-        }
+        const activeRoutes = [...new Set(viaPrinters.slice(0, document.getElementById('PRINT_TWO_COPIES').checked ? 2 : 1))]
+        const configured = activeRoutes.every(id => isPrinterConfigured(id))
+        const unready = activeRoutes.some(id => printerUi[id].devices.some(item =>
+            item.id === printerField('PRINTER_DEVICE', id).value && !item.ready))
+        status.textContent = printerConnectionIssue ? 'Impressora indisponível' :
+            unready ? 'Bluetooth precisa ser configurado' :
+            configured ? 'Impressora configurada' : 'Impressora não configurada'
+        const active = configured && !printerConnectionIssue && !unready
+        status.classList.toggle('active', active)
+        status.classList.toggle('inactive', !active)
     }
 
-    function getFormConfig() {
+
+    function getFormConfig(routeId = 'primary') {
         const config = {}
 
         for (const field of fields) {
-            const el = document.getElementById(field)
+            const el = field === 'PRINT_TWO_COPIES' ? document.getElementById(field) : printerField(field, routeId)
             if (!el) continue
 
             config[field] = el.type === 'checkbox' ? el.checked : el.value
         }
 
-        config.PRINTER_BAUD_RATE = Number(printerRoutes[printerEditorId]?.PRINTER_BAUD_RATE || currentConfig.PRINTER_BAUD_RATE || 9600)
+        config.PRINTER_BAUD_RATE = Number(printerRoutes[routeId]?.PRINTER_BAUD_RATE || currentConfig.PRINTER_BAUD_RATE || 9600)
         config.PRINTER_PORT = Number(config.PRINTER_PORT || 9100)
         config.POLL_EVERY_MS = Number(currentConfig.POLL_EVERY_MS || 60000)
         config.CONNECT_TIMEOUT_MS = Number(currentConfig.CONNECT_TIMEOUT_MS || 5000)
@@ -1929,12 +1993,13 @@
     }
 
     function setFormConfig(config) {
-        printerSelectionRevision++
+        for (const ui of Object.values(printerUi)) {
+            ui.revision++
+            ui.scan = null
+            ui.devices = []
+        }
         if (currentConfig.RESTAURANT_ID !== config.RESTAURANT_ID) {
-            printerDiscoveryInProgress = null
             printerConnectionIssue = ''
-            discoveredPrinters = []
-            document.getElementById('PRINTER_DEVICE').replaceChildren(new Option('Selecione uma impressora', ''))
             document.getElementById('logs').textContent = ''
             document.getElementById('printHistoryList').innerHTML = '<p class="printHistoryMessage">Carregando pedidos...</p>'
             document.getElementById('printHistoryPagination').classList.add('hidden')
@@ -1943,43 +2008,22 @@
             historyPage = 1
             historyRows = []
             showPrintError()
-            showPrinterBluetoothHelp(false)
         }
         currentConfig = config
-        if (document.getElementById('printerEditor')) {
-            printerEditorId = 'primary'
-            printerRoutes = { primary: extractPrinterRoute(config), secondary: config.PRINTER_SECONDARY || null }
-            viaPrinters = [1, 2].map(via => printerRoutes.secondary && config[`PRINTER_VIA_${via}`] === 'secondary' ? 'secondary' : 'primary')
-        }
-
-        for (const field of fields) {
-            const el = document.getElementById(field)
-            if (!el) continue
-
-            if (el.type === 'checkbox') {
-                el.checked = config[field] === true
-                continue
-            }
-
-            if (config[field] !== undefined && config[field] !== null) {
-                // HTML selects discard values that have no option yet. Restore
-                // saved routes before discovery so unrelated edits cannot erase them.
-                if (field === 'PRINTER_NAME' || field === 'PRINTER_COM_PORT') {
-                    setPrinterOption(el, config[field], config[field])
-                }
-                el.value = config[field]
-            }
-        }
-
-        if (document.getElementById('printerEditor')) renderPrinterSelectors()
-        updateModeVisibility()
+        printerRoutes = { primary: extractPrinterRoute(config), secondary: config.PRINTER_SECONDARY || null }
+        viaPrinters = [1, 2].map(via => printerRoutes.secondary && config[`PRINTER_VIA_${via}`] === 'secondary' ? 'secondary' : 'primary')
+        document.getElementById('PRINT_TWO_COPIES').checked = config.PRINT_TWO_COPIES === true
+        hydratePrinter('primary', config)
+        if (printerRoutes.secondary) hydratePrinter('secondary', printerRoutes.secondary)
+        if (document.getElementById('printerTitle')) renderPrinterSelectors()
         updatePrinterStatus()
         window.dispatchEvent(new CustomEvent('imenu:account-changed', { detail: config }))
     }
 
-    function toggleAdvancedPrinterSettings() {
-        const toggle = document.getElementById('advancedPrinterToggle')
-        const content = document.getElementById('advancedPrinterFields')
+
+    function toggleAdvancedPrinterSettings(routeId = 'primary') {
+        const toggle = printerField('advancedPrinterToggle', routeId)
+        const content = printerField('advancedPrinterFields', routeId)
         const isOpen = toggle.getAttribute('aria-expanded') !== 'true'
         toggle.setAttribute('aria-expanded', String(isOpen))
         content.setAttribute('aria-hidden', String(!isOpen))
@@ -1987,40 +2031,40 @@
         content.classList.toggle('isOpen', isOpen)
     }
 
-    function updateModeVisibility() {
-        const mode = document.getElementById('PRINTER_MODE').value
-        document.getElementById('windowsPrintHint').classList.add('hidden')
+    function updateModeVisibility(routeId = 'primary') {
+        const mode = printerField('PRINTER_MODE', routeId).value
+        printerField('windowsPrintHint', routeId).classList.add('hidden')
 
-        const renderMode = document.getElementById('PRINTER_RENDER_MODE')
+        const renderMode = printerField('PRINTER_RENDER_MODE', routeId)
         renderMode.disabled = mode !== 'usb'
         if (mode !== 'usb') renderMode.value = 'escpos'
-        document.getElementById('windowsDriverHelp').classList.toggle('hidden', mode === 'usb')
-        document.getElementById('windowsPaperFields').classList.toggle('hidden', renderMode.value !== 'windows')
+        printerField('windowsPaperFields', routeId).classList.toggle('hidden', renderMode.value !== 'windows')
         window.dispatchEvent(new CustomEvent('imenu:print-mode-changed'))
 
-        document.getElementById('bluetoothFields').style.display =
+        printerField('bluetoothFields', routeId).style.display =
             mode === 'bluetooth' ? 'block' : 'none'
 
-        document.getElementById('usbFields').style.display =
+        printerField('usbFields', routeId).style.display =
             mode === 'usb' ? 'block' : 'none'
 
-        document.getElementById('ethernetFields').style.display =
+        printerField('ethernetFields', routeId).style.display =
             mode === 'ethernet' ? 'block' : 'none'
     }
 
-    async function detectPrinters() {
-        if (printerDiscoveryInProgress) return
+    async function detectPrinters(routeId = 'primary') {
+        if (routeId === 'secondary' && !printerRoutes.secondary) return
+        if (printerUi[routeId].scan) return
         const scan = {}
-        printerDiscoveryInProgress = scan
-        const revision = printerSelectionRevision
-        discoveryMessage('Procurando impressoras no Windows...')
+        printerUi[routeId].scan = scan
+        const revision = printerUi[routeId].revision
+        discoveryMessage('Procurando impressoras no Windows...', routeId)
         try {
             const result = await window.api.detectPrinters()
-            if (revision !== printerSelectionRevision) return
-            const comSelect = document.getElementById('PRINTER_COM_PORT')
-            const printerSelect = document.getElementById('PRINTER_NAME')
-            const previousCom = comSelect.value || printerRoutes[printerEditorId]?.PRINTER_COM_PORT || ''
-            const previousPrinter = printerSelect.value || printerRoutes[printerEditorId]?.PRINTER_NAME || ''
+            if (revision !== printerUi[routeId].revision) return
+            const comSelect = printerField('PRINTER_COM_PORT', routeId)
+            const printerSelect = printerField('PRINTER_NAME', routeId)
+            const previousCom = comSelect.value || printerRoutes[routeId]?.PRINTER_COM_PORT || ''
+            const previousPrinter = printerSelect.value || printerRoutes[routeId]?.PRINTER_NAME || ''
             comSelect.innerHTML = '<option value="">Selecione uma porta</option>'
             printerSelect.innerHTML = '<option value="">Selecione uma impressora</option>'
 
@@ -2040,18 +2084,18 @@
             if (previousCom) setPrinterOption(comSelect, previousCom, previousCom)
             if (previousPrinter) setPrinterOption(printerSelect, previousPrinter, previousPrinter)
 
-            discoveredPrinters = result.devices || []
-            const select = document.getElementById('PRINTER_DEVICE')
+            printerUi[routeId].devices = result.devices || []
+            const select = printerField('PRINTER_DEVICE', routeId)
             select.innerHTML = '<option value="">Selecione uma impressora</option>'
-            for (const printer of discoveredPrinters) {
+            for (const printer of printerUi[routeId].devices) {
                 const option = document.createElement('option')
                 option.value = printer.id
                 option.textContent = printer.name + ' — ' + printer.detail
                 select.appendChild(option)
             }
 
-            const ready = discoveredPrinters.filter(item => item.ready)
-            const selectedConfig = getFormConfig()
+            const ready = printerUi[routeId].devices.filter(item => item.ready)
+            const selectedConfig = getFormConfig(routeId)
             const saved = ready.find(item =>
                 (item.mode === 'usb' && selectedConfig.PRINTER_MODE === 'usb' &&
                     item.printerName === selectedConfig.PRINTER_NAME) ||
@@ -2059,40 +2103,40 @@
                     item.comPort === selectedConfig.PRINTER_COM_PORT)
             )
 
-            showPrinterBluetoothHelp(false)
+            showPrinterBluetoothHelp(false, routeId)
             if (saved) {
                 select.value = saved.id
-                discoveryMessage(saved.name + ' selecionada. Clique em Testar impressão.')
-            } else if (isPrinterConfigured()) {
+                discoveryMessage(saved.name + ' selecionada. Clique em Testar impressão.', routeId)
+            } else if (isPrinterConfigured(routeId)) {
                 discoveryMessage(selectedConfig.PRINTER_MODE === 'ethernet'
                     ? 'Configuração de rede mantida. Clique em Testar impressão.'
-                    : 'Impressora salva mantida. Confira a conexão e clique em Testar impressão.')
+                    : 'Impressora salva mantida. Confira a conexão e clique em Testar impressão.', routeId)
             } else if (ready.length === 1 && ready[0].autoSelect === true &&
-                !printerRoutes[printerEditorId]?.PRINTER_NAME && !printerRoutes[printerEditorId]?.PRINTER_COM_PORT &&
-                !printerRoutes[printerEditorId]?.PRINTER_IP && !printerRoutes.secondary) {
+                !printerRoutes[routeId]?.PRINTER_NAME && !printerRoutes[routeId]?.PRINTER_COM_PORT &&
+                !printerRoutes[routeId]?.PRINTER_IP && routeId === 'primary' && !printerRoutes.secondary) {
                 select.value = ready[0].id
-                await selectDiscoveredPrinter()
+                await selectDiscoveredPrinter(routeId)
             } else if (ready.length > 0) {
-                discoveryMessage('Encontramos ' + ready.length + ' opção(ões). Escolha sua impressora e teste.')
+                discoveryMessage('Encontramos ' + ready.length + ' opção(ões). Escolha sua impressora e teste.', routeId)
             } else {
-                const paired = discoveredPrinters.filter(item => !item.ready)
+                const paired = printerUi[routeId].devices.filter(item => !item.ready)
                 if (paired.length === 1) {
                     select.value = paired[0].id
-                    await selectDiscoveredPrinter()
+                    await selectDiscoveredPrinter(routeId)
                 } else {
-                    showPrinterBluetoothHelp(true)
+                    showPrinterBluetoothHelp(true, routeId)
                     discoveryMessage(paired.length
                         ? 'O Windows encontrou dispositivos Bluetooth, mas nenhuma conexão de impressão pronta. Escolha sua impressora.'
-                        : 'Não encontramos impressoras prontas. Ligue ou pareie sua impressora e clique em Procurar novamente.')
+                        : 'Não encontramos impressoras prontas. Ligue ou pareie sua impressora e clique em Procurar novamente.', routeId)
                 }
             }
             updatePrinterStatus()
         } catch (error) {
-            if (revision !== printerSelectionRevision) return
-            discoveryMessage('Não foi possível procurar impressoras. Tente novamente.')
+            if (revision !== printerUi[routeId].revision) return
+            discoveryMessage('Não foi possível procurar impressoras. Tente novamente.', routeId)
             log('Falha na detecção: ' + (error?.message || String(error)))
         } finally {
-            if (printerDiscoveryInProgress === scan) printerDiscoveryInProgress = null
+            if (printerUi[routeId].scan === scan) printerUi[routeId].scan = null
         }
     }
     async function handleCopiesChange() {
@@ -2107,7 +2151,8 @@
 
     function saveConfig() {
         const form = getFormConfig()
-        printerRoutes[printerEditorId] = extractPrinterRoute(form)
+        printerRoutes.primary = extractPrinterRoute(form)
+        if (printerRoutes.secondary) printerRoutes.secondary = extractPrinterRoute(getFormConfig('secondary'))
         const printerConfig = { ...form, ...printerRoutes.primary,
             PRINTER_SECONDARY: printerRoutes.secondary,
             PRINTER_VIA_1: viaPrinters[0], PRINTER_VIA_2: viaPrinters[1] }
@@ -2118,32 +2163,36 @@
             if (currentConfig.RESTAURANT_ID !== restaurantId) return
             currentConfig = { ...currentConfig, ...printerConfig }
             updatePrinterStatus()
-            document.getElementById('printerTestButton').disabled = !isPrinterConfigured() || Boolean(discoveredPrinters.find(item => item.id === document.getElementById('PRINTER_DEVICE').value && !item.ready))
+            for (const id of printerRoutes.secondary ? ['primary', 'secondary'] : ['primary']) {
+                printerField('printerTestButton', id).disabled = !isPrinterConfigured(id) ||
+                    printerUi[id].devices.some(item => item.id === printerField('PRINTER_DEVICE', id).value && !item.ready)
+            }
             log('Configuração salva.')
         })
         configSaveChain = pending.catch(() => {})
         return pending
     }
 
-    async function testPrinter() {
+
+    async function testPrinter(routeId = 'primary') {
         const restaurantId = currentConfig.RESTAURANT_ID
-        const printerConfig = getFormConfig()
+        const printerConfig = getFormConfig(routeId)
         try {
             await saveConfig()
             await window.api.testPrinter(printerConfig, restaurantId)
             if (currentConfig.RESTAURANT_ID !== restaurantId) return
-
             printerConnectionIssue = ''
             updatePrinterStatus()
-            discoveryMessage('Teste enviado. Confira se o papel saiu corretamente.')
+            discoveryMessage('Teste enviado. Confira se o papel saiu corretamente.', routeId)
             log('Teste enviado para impressora.')
         } catch (err) {
-            discoveryMessage(String(err?.message || err).replace(/^.*Error invoking remote method '[^']+': (?:Error: )?/, ''))
+            if (currentConfig.RESTAURANT_ID !== restaurantId) return
+            discoveryMessage(String(err?.message || err).replace(/^.*Error invoking remote method '[^']+': (?:Error: )?/, ''), routeId)
             log('Erro no teste de impressão: ' + (err?.message || String(err)))
         } finally {
-            document.getElementById('windowsPrintHint').classList.toggle('hidden',
-                document.getElementById('PRINTER_MODE').value !== 'usb' ||
-                document.getElementById('PRINTER_RENDER_MODE').value !== 'escpos')
+            if (currentConfig.RESTAURANT_ID === restaurantId) printerField('windowsPrintHint', routeId).classList.toggle('hidden',
+                printerField('PRINTER_MODE', routeId).value !== 'usb' ||
+                printerField('PRINTER_RENDER_MODE', routeId).value !== 'escpos')
         }
     }
 
@@ -2152,7 +2201,7 @@
 
         setFormConfig(config)
         showApp(config)
-        await detectPrinters()
+        await Promise.all([detectPrinters(), ...(printerRoutes.secondary ? [detectPrinters('secondary')] : [])])
 
         log(`Login OK. Restaurante: ${result.restaurant_name || result.restaurant_id}`)
     }

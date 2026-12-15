@@ -7,7 +7,7 @@ const https = require('https')
 const net = require('net')
 const os = require('os')
 const { exec, execFile, spawn } = require('child_process')
-const { createHash } = require('crypto')
+const { createHash, randomUUID } = require('crypto')
 const { createClient } = require('@supabase/supabase-js')
 const { SerialPort } = require('serialport')
 const iconv = require('iconv-lite')
@@ -1618,9 +1618,12 @@ async function sendIndependentCopies(receipts, config, jobId) {
     }
     if (failures.length) {
         const sent = progress.states.map((state, index) => state === 'sent' ? 'Via ' + (index + 1) : null).filter(Boolean)
-        throw createOperationError((sent.length ? sent.join(', ') + ' enviada(s). ' : '') + failures.join(' | '),
+        const error = createOperationError((sent.length ? sent.join(', ') + ' enviada(s). ' : '') + failures.join(' | '),
             progress.states.includes('pending'))
+        error.copyStates = progress.states
+        throw error
     }
+    return progress.states
 }
 
 function clearCopyProgress(config, jobId) {
@@ -1634,7 +1637,7 @@ async function printConfiguredCopies(receipts, config, jobId) {
     printOutput = new Promise(resolve => { releaseOutput = resolve })
     try {
         await previousOutput
-        await sendConfiguredCopies(receipts, config, jobId)
+        return await sendConfiguredCopies(receipts, config, jobId)
     } finally {
         releaseOutput()
         activePrintOperations -= 1
@@ -1649,6 +1652,7 @@ async function sendConfiguredCopies(receipts, config, jobId) {
         return sendIndependentCopies(receiptList, config, jobId)
     }
 
+    const states = Array(copies).fill('pending')
     for (let copy = 1; copy <= copies; copy += 1) {
         const receipt = receiptList[Math.min(copy - 1, receiptList.length - 1)]
 
@@ -1659,9 +1663,12 @@ async function sendConfiguredCopies(receipts, config, jobId) {
             } else {
                 await printRaw(receipt, route)
             }
+            states[copy - 1] = 'sent'
         } catch (error) {
-            if (copy > 1 && error && typeof error === 'object') {
-                error.printRetryable = false
+            if (error && typeof error === 'object') {
+                states[copy - 1] = error.printRetryable === true ? 'pending' : 'uncertain'
+                error.copyStates = states
+                if (copy > 1) error.printRetryable = false
             }
             throw error
         }
@@ -1670,6 +1677,7 @@ async function sendConfiguredCopies(receipts, config, jobId) {
             await sleep(300)
         }
     }
+    return states
 }
 function isWindowsDriver(config) {
     return config.PRINTER_RENDER_MODE === 'windows'
@@ -2163,9 +2171,44 @@ async function recoverInterruptedJobs(restaurantId) {
     }
 }
 
+function printHistoryPath(restaurantId) {
+    return path.join(baseDir, 'print-history-' + createHash('sha256').update(restaurantId).digest('hex') + '.json')
+}
+
+function readCopyHistory(restaurantId) {
+    try { return JSON.parse(fs.readFileSync(printHistoryPath(restaurantId), 'utf8')) || [] }
+    catch { return [] }
+}
+
+function recordCopyHistory(restaurantId, orderId, operationId, states, retryable = false) {
+    if (!restaurantId || !orderId || !Array.isArray(states)) return
+    try {
+        const history = readCopyHistory(restaurantId)
+        const record = history.find(row => row.orderId === orderId) || { orderId, operations: {} }
+        record.operations[operationId] = states.map(state => state === 'sent' ? 'printed' :
+            state === 'pending' && retryable ? 'queued' : 'failed')
+        const next = [record, ...history.filter(row => row.orderId !== orderId)].slice(0, 200)
+        writeJson(printHistoryPath(restaurantId), next)
+    } catch (error) {
+        console.error('Não foi possível salvar o histórico das vias: ' + error.message)
+    }
+}
+
 async function getRecentPrintHistory(restaurantId, limit = 50) {
     if (!restaurantId) return { history: [] }
-    return await printerApi('history', { limit }, restaurantId)
+    const result = await printerApi('history', { limit }, restaurantId)
+    const copyHistory = readCopyHistory(restaurantId)
+    for (const row of result.history || []) {
+        const record = copyHistory.find(item => item.orderId === row.order_id)
+        if (!record) continue
+        const counts = {}
+        for (const state of Object.values(record.operations).flat()) {
+            const status = state === 'queued' && row.status === 'failed' ? 'failed' : state
+            counts[status] = (counts[status] || 0) + 1
+        }
+        row.copy_counts = counts
+    }
+    return result
 }
 
 async function reprintOrder(orderId, restaurantId = readConfig().RESTAURANT_ID, manual = false) {
@@ -2191,7 +2234,14 @@ async function reprintOrder(orderId, restaurantId = readConfig().RESTAURANT_ID, 
             } else {
                 const order = await printerApi('reprint_check', { order_id: orderId }, restaurantId)
                 const receipts = await buildConfiguredReceipts(null, orderId, config)
-                await printConfiguredCopies(receipts, config)
+                const operation = randomUUID()
+                try {
+                    const states = await printConfiguredCopies(receipts, config)
+                    recordCopyHistory(restaurantId, orderId, operation, states)
+                } catch (error) {
+                    recordCopyHistory(restaurantId, orderId, operation, error.copyStates)
+                    throw error
+                }
                 sendLog(`Enviado novamente à impressora: #${order.display_id || String(orderId).slice(0, 8)}`, restaurantId)
             }
             return { ok: true }
@@ -2806,9 +2856,11 @@ async function sendClaimedJob(job, receipts, config, attempt, maxAttempts) {
     const copies = getPrintCopies(config) === 2 ? ' (2 vias)' : ''
     sendLog(`Imprimindo pedido: ${job.id} (tentativa ${attempt}/${maxAttempts})${copies}`, id)
     try {
-        await printConfiguredCopies(receipts, config, job.id)
+        const states = await printConfiguredCopies(receipts, config, job.id)
+        recordCopyHistory(id, job.order_id, job.id, states)
     } catch (error) {
         const retryable = error?.printRetryable !== false && attempt < maxAttempts
+        recordCopyHistory(id, job.order_id, job.id, error.copyStates, retryable)
         try {
             await updateJob(id, job.id, { status: retryable ? 'queued' : 'failed', last_error: String(error.message || error) })
             if (!retryable) clearCopyProgress(config, job.id)

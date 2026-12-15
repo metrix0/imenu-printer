@@ -268,10 +268,27 @@
         const logoBottom = document.getElementById('receiptPreviewLogoBottom')
         if (!preview) return
 
+        const routeOptions = window.getReceiptPrinterOptions?.(activeVia)
+        const printerField = document.getElementById('receiptPrinterField')
+        const printerSelect = document.getElementById('receiptPrinter')
+        if (routeOptions && printerField && printerSelect) {
+            printerField.classList.toggle('hidden', !routeOptions.multiple)
+            printerSelect.replaceChildren(...['primary', 'secondary'].map((id, index) => {
+                const option = new Option('Impressora ' + (index + 1), id)
+                option.disabled = id !== routeOptions.selected && !(id === 'primary' ? routeOptions.primaryConfigured : routeOptions.secondaryConfigured)
+                return option
+            }))
+            printerSelect.value = routeOptions.selected
+        }
         const settings = getViaSettings(activeVia)
         const driverPaper = windowsPreviewPaper()
         const selectedPaperWidth = driverPaper?.width || getPaperWidth()
         document.querySelector('.receiptPaperWidthField')?.classList.toggle('hidden', Boolean(driverPaper))
+        const paperRow = document.getElementById('receiptPaperPrinterRow')
+        if (paperRow) {
+            paperRow.classList.toggle('hasPrinter', Boolean(routeOptions?.multiple))
+            paperRow.style.gridTemplateColumns = routeOptions?.multiple && !driverPaper ? '' : '1fr'
+        }
         const selectedPaperColumns = paperColumns()
         const logoPreview = logoPreviewByVia[activeVia]
         const showLogo = settings.SHOW_LOGO && Boolean(settings.LOGO_PATH) && Boolean(logoPreview)
@@ -480,15 +497,15 @@
         return `
             <div id="${fieldId(via, 'LOGO_CONTROLS')}" class="receiptLogoControls hidden">
                 <input id="${fieldId(via, 'LOGO_PATH')}" type="hidden" />
-                <div class="receiptFieldsGrid">
-                    <div class="field" style="margin-top:0">
-                        <label>Arquivo local</label>
-                        <div class="receiptLogoFileRow">
-                            <button class="ghost" id="${fieldId(via, 'LOGO_SELECT')}" type="button">Selecionar imagem</button>
-                            <span id="${fieldId(via, 'LOGO_FILE_NAME')}" class="receiptLogoFileName">Nenhuma imagem selecionada</span>
-                        </div>
-                        <p class="localOnly">PNG ou JPG. O arquivo fica somente neste computador.</p>
+                <div class="field" style="margin-top:0">
+                    <label>Arquivo local</label>
+                    <div class="receiptLogoFileRow">
+                        <button class="ghost" id="${fieldId(via, 'LOGO_SELECT')}" type="button">Selecionar imagem</button>
+                        <span id="${fieldId(via, 'LOGO_FILE_NAME')}" class="receiptLogoFileName">Nenhuma imagem selecionada</span>
                     </div>
+                    <p class="localOnly">PNG ou JPG. O arquivo fica somente neste computador.</p>
+                </div>
+                <div class="receiptFieldsGrid">
                     <div class="field" style="margin-top:0">
                         <label for="${fieldId(via, 'LOGO_POSITION')}">Posição do logo</label>
                         <select id="${fieldId(via, 'LOGO_POSITION')}">
@@ -704,15 +721,18 @@
         mount.innerHTML = `
             <div class="receiptSettingsGrid">
                 <div>
-                    <div class="field receiptPaperWidthField">
-                        <label for="RECEIPT_PAPER_WIDTH">Largura do papel</label>
-                        <select id="RECEIPT_PAPER_WIDTH">
-                            <option value="58">58 mm</option>
-                            <option value="80">80 mm</option>
-                        </select>
-                        <p class="localOnly">
-                            Ajusta as colunas para manter preços alinhados e evitar quebras.
-                        </p>
+                    <div id="receiptPaperPrinterRow" class="receiptFieldsGrid">
+                        <div class="field receiptPaperWidthField" style="margin-top:0">
+                            <label for="RECEIPT_PAPER_WIDTH">Largura do papel</label>
+                            <select id="RECEIPT_PAPER_WIDTH">
+                                <option value="58">58 mm</option>
+                                <option value="80">80 mm</option>
+                            </select>
+                        </div>
+                        <div id="receiptPrinterField" class="field hidden" style="margin-top:0">
+                            <label for="receiptPrinter">Impressora</label>
+                            <select id="receiptPrinter"></select>
+                        </div>
                     </div>
 
                     <div id="receiptViaTabs" class="receiptViaTabs hidden">
@@ -738,6 +758,11 @@
                 </div>
             </div>
         `
+
+        document.getElementById('receiptPrinter')?.addEventListener('change', event => {
+            window.changeReceiptPrinter?.(activeVia, event.target.value)
+            renderPreview()
+        })
 
         document.getElementById('RECEIPT_PAPER_WIDTH')?.addEventListener(
             'change',
