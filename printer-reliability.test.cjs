@@ -484,27 +484,35 @@ test('confirmed USB pre-send failures remain retryable', async t => {
 })
 
 test('USB failures capture bounded PowerShell details without changing retry safety', async t => {
-    const { context } = main(t)
+    const { context, run } = main(t)
     const config = { PRINTER_NAME: 'POS-80' }
     context.mockExec = (_command, _options, callback) =>
-        callback(new Error('Command failed: powershell'), '',
-            'IMENU_PRINT_NOT_SENT: fila indisponível ' + 'x'.repeat(500))
+        callback(Object.assign(new Error('Command failed: powershell'), { code: 1 }), 'spooler output', 'IMENU_PRINT_NOT_SENT: fila indisponível ' + 'x'.repeat(500))
     await assert.rejects(context.printUsb(Buffer.from('receipt'), config),
         error => error.printRetryable === true &&
-            error.message.startsWith('PowerShell: IMENU_PRINT_NOT_SENT:') &&
-            error.message.length === 400)
+            error.message.startsWith('PowerShell: v=1.4.4 code=1 signal=- killed=false timeout=false elapsed=') &&
+            error.message.includes('stderr=IMENU_PRINT_NOT_SENT:') &&
+            error.message.includes('stdout=spooler output') && error.message.length <= 400)
 
     context.mockExec = (_command, _options, callback) =>
-        callback(new Error('Command failed: powershell'), '', 'WritePrinter failed')
+        callback(Object.assign(new Error('Command failed: powershell'), { code: 1 }), '', 'WritePrinter failed')
     await assert.rejects(context.printUsb(Buffer.from('receipt'), config),
-        error => error.printRetryable === false &&
-            error.message === 'PowerShell: WritePrinter failed')
+        error => error.printRetryable === false && error.message.includes('stderr=WritePrinter failed'))
 
     context.mockExec = (_command, _options, callback) =>
-        callback(new Error('Command failed: powershell'), '', '')
+        callback(Object.assign(new Error('Command failed: powershell'), { code: 3221225477 }), '', '')
     await assert.rejects(context.printUsb(Buffer.from('receipt'), config),
-        error => error.printRetryable === false &&
-            error.message === 'Command failed: powershell')
+        error => error.printRetryable === false && error.message.includes('code=3221225477') &&
+            error.message.includes('stderr=-; stdout=-') && !error.message.includes('Command failed:'))
+
+    // Simulate the configured exec timeout, without sleeping or killing a real process.
+    run('Date.now = () => 0')
+    context.mockExec = (_command, _options, callback) => {
+        run('Date.now = () => 20000')
+        callback(Object.assign(new Error('Command failed: powershell'), { killed: true, signal: 'SIGTERM' }), '', '')
+    }
+    await assert.rejects(context.printUsb(Buffer.from('receipt'), config),
+        error => error.printRetryable === false && error.message.includes('signal=SIGTERM killed=true timeout=true elapsed=20000ms'))
 })
 
 test('printer configuration persists without changing receipt preferences or login', async t => {

@@ -1813,10 +1813,12 @@ if (-not $ok) {
         // Windows PowerShell reads a script without a BOM using the system code page.
         fs.writeFileSync(psPath, '\uFEFF' + ps, 'utf8')
 
+        const startedAt = Date.now()
         exec(
             `powershell -NoProfile -ExecutionPolicy Bypass -File "${psPath}"`,
             { timeout: PRINT_OPERATION_TIMEOUT_MS },
             (err, _stdout, stderr) => {
+                const elapsedMs = Math.max(0, Date.now() - startedAt)
                 try {
                     fs.unlinkSync(filePath)
                 } catch {}
@@ -1829,8 +1831,20 @@ if (-not $ok) {
                     // A failed/terminated helper may already have written data.
                     // Only an explicit pre-write failure is safe to retry.
                     err.printRetryable = !err.killed && /IMENU_PRINT_NOT_SENT:/.test(String(stderr || err.message))
-                    const diagnostic = String(stderr || _stdout || '').trim()
-                    if (diagnostic) err.message = `PowerShell: ${diagnostic}`.slice(0, 400)
+                    // Even silent or terminated helpers need a useful, bounded diagnostic.
+                    const timedOut = err.killed === true && elapsedMs >= PRINT_OPERATION_TIMEOUT_MS &&
+                        err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+                    const header = `PowerShell: v=${app.getVersion()} code=${err.code ?? '-'} signal=${err.signal ?? '-'} killed=${err.killed === true} timeout=${timedOut} elapsed=${elapsedMs}ms`
+                    const clean = value => String(value || '').replaceAll(psPath, '[script]').replaceAll(filePath, '[receipt]').replace(/\s+/g, ' ').trim()
+                    const out = clean(_stdout)
+                    const errorOut = clean(stderr)
+                    const fallback = /^Command failed:/i.test(err.message || '') ? '' : clean(err.message)
+                    const details = [['stderr', errorOut], ['stdout', out]]
+                    if (!errorOut && !out && fallback) details.push(['error', fallback])
+                    const budget = Math.max(0, 400 - header.length - details.reduce((n, [label]) => n + label.length + 3, 0))
+                    const nonempty = details.filter(([, value]) => value)
+                    const limit = Math.floor((budget - (details.length - nonempty.length) * 1) / Math.max(1, nonempty.length))
+                    err.message = (header + details.map(([label, value]) => '; ' + label + '=' + (value.slice(0, Math.max(0, limit)) || '-')).join('')).slice(0, 400)
                     reject(err)
                 } else {
                     resolve()
