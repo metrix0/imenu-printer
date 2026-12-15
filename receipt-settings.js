@@ -95,9 +95,10 @@
     }
 
     function windowsPreviewPaper() {
-        if (value('PRINTER_RENDER_MODE') !== 'windows') return null
-        const width = Number(value('WINDOWS_PAPER_WIDTH_MM'))
-        const margin = Number(value('WINDOWS_MARGIN_MM'))
+        const route = window.getViaPrinterConfig?.(activeVia)
+        if ((route?.PRINTER_RENDER_MODE ?? value('PRINTER_RENDER_MODE')) !== 'windows') return null
+        const width = Number(route?.WINDOWS_PAPER_WIDTH_MM ?? value('WINDOWS_PAPER_WIDTH_MM'))
+        const margin = Number(route?.WINDOWS_MARGIN_MM ?? value('WINDOWS_MARGIN_MM'))
         return width >= 20 && width <= 216 && margin >= 0 && margin <= 10 && width - 2 * margin >= 10
             ? { width, margin } : null
     }

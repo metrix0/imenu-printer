@@ -688,6 +688,9 @@ function configDefaults() {
         PRINTER_IP: '',
         PRINTER_PORT: 9100,
         PRINT_TWO_COPIES: false,
+        PRINTER_SECONDARY: null,
+        PRINTER_VIA_1: 'primary',
+        PRINTER_VIA_2: 'primary',
 
         RECEIPT_TITLE: 'COZINHA',
         RECEIPT_FOOTER_TEXT: '',
@@ -1526,14 +1529,112 @@ function getPrintCopies(config) {
     return config.PRINT_TWO_COPIES === true ? 2 : 1
 }
 
-async function printConfiguredCopies(receipts, config) {
+const PRINTER_ROUTE_FIELDS = [
+    'PRINTER_MODE', 'PRINTER_NAME', 'PRINTER_COM_PORT', 'PRINTER_BAUD_RATE',
+    'PRINTER_RENDER_MODE', 'PRINTER_IP', 'PRINTER_PORT',
+    'WINDOWS_PAPER_WIDTH_MM', 'WINDOWS_PAPER_HEIGHT_MM', 'WINDOWS_MARGIN_MM',
+]
+
+function viaPrinter(config, via) {
+    if (config[`PRINTER_VIA_${via}`] === 'secondary' && config.PRINTER_SECONDARY) {
+        const route = Object.fromEntries(PRINTER_ROUTE_FIELDS.map(key => [key, config.PRINTER_SECONDARY[key]]))
+        return { ...config, ...route }
+    }
+    return config
+}
+
+function separatePrinters(config) {
+    return getPrintCopies(config) === 2 &&
+        printerRouteKey(viaPrinter(config, 1)) !== printerRouteKey(viaPrinter(config, 2))
+}
+
+async function checkConfiguredPrinters(config) {
+    if (!separatePrinters(config)) return checkPrinterAvailability(viaPrinter(config, 1))
+    const results = await Promise.allSettled([1, 2].map(via => checkPrinterAvailability(viaPrinter(config, via))))
+    if (results.every(result => result.status === 'rejected')) throw results[0].reason
+}
+
+function copyProgressPath(config, jobId) {
+    return path.join(baseDir, 'copy-progress-' + createHash('sha256')
+        .update(JSON.stringify([config.RESTAURANT_ID, jobId])).digest('hex') + '.json')
+}
+
+function copyRouteSignature(config) {
+    return JSON.stringify(Array.from({ length: getPrintCopies(config) }, (_, index) => {
+        const route = viaPrinter(config, index + 1)
+        return PRINTER_ROUTE_FIELDS.map(key => route[key])
+    }))
+}
+
+async function sendIndependentCopies(receipts, config, jobId) {
+    const file = jobId ? copyProgressPath(config, jobId) : null
+    const signature = copyRouteSignature(config)
+    let progress = { signature, states: ['pending', 'pending'] }
+    if (file && fs.existsSync(file)) {
+        try { progress = JSON.parse(fs.readFileSync(file, 'utf8')) }
+        catch { throw createOperationError('Não foi possível confirmar as vias já enviadas. Confira o papel antes de reimprimir.', false) }
+        if (progress.signature !== signature || !Array.isArray(progress.states) || progress.states.length !== 2 ||
+            !progress.states.every(state => ['pending', 'sending', 'sent', 'uncertain'].includes(state))) {
+            throw createOperationError('A configuração das vias mudou durante a impressão. Confira o papel antes de reimprimir.', false)
+        }
+    }
+    const persist = () => {
+        if (file) writeJson(file, progress)
+    }
+    const failures = []
+    for (let index = 0; index < 2; index++) {
+        const via = index + 1
+        const route = viaPrinter(config, via)
+        const destination = route.PRINTER_MODE === 'usb' ? route.PRINTER_NAME :
+            route.PRINTER_MODE === 'bluetooth' ? route.PRINTER_COM_PORT : route.PRINTER_IP
+        const label = `Via ${via} (${destination || 'impressora não configurada'})`
+        if (progress.states[index] === 'sent') continue
+        if (progress.states[index] !== 'pending') {
+            failures.push(label + ': envio incerto. Confira o papel antes de reimprimir.')
+            continue
+        }
+        try {
+            await checkPrinterAvailability(route)
+        } catch (error) {
+            failures.push(label + ': ' + error.message)
+            continue
+        }
+        // Persist before output: a crash or lost acknowledgement must never
+        // cause an automatic duplicate of a possibly submitted copy.
+        progress.states[index] = 'sending'
+        try { persist() }
+        catch { throw createOperationError('Não foi possível salvar o progresso da impressão.', false) }
+        try {
+            const receipt = receipts[Math.min(index, receipts.length - 1)]
+            if (isWindowsDriver(route)) await printWindowsReceipt(receipt, route)
+            else await printRaw(receipt, route)
+            progress.states[index] = 'sent'
+        } catch (error) {
+            progress.states[index] = error?.printRetryable === true ? 'pending' : 'uncertain'
+            failures.push(label + ': ' + String(error.message || error))
+        }
+        try { persist() }
+        catch { throw createOperationError('Não foi possível confirmar o progresso. Confira o papel antes de reimprimir.', false) }
+    }
+    if (failures.length) {
+        const sent = progress.states.map((state, index) => state === 'sent' ? 'Via ' + (index + 1) : null).filter(Boolean)
+        throw createOperationError((sent.length ? sent.join(', ') + ' enviada(s). ' : '') + failures.join(' | '),
+            progress.states.includes('pending'))
+    }
+}
+
+function clearCopyProgress(config, jobId) {
+    try { fs.unlinkSync(copyProgressPath(config, jobId)) } catch {}
+}
+
+async function printConfiguredCopies(receipts, config, jobId) {
     activePrintOperations += 1
     const previousOutput = printOutput
     let releaseOutput
     printOutput = new Promise(resolve => { releaseOutput = resolve })
     try {
         await previousOutput
-        await sendConfiguredCopies(receipts, config)
+        await sendConfiguredCopies(receipts, config, jobId)
     } finally {
         releaseOutput()
         activePrintOperations -= 1
@@ -1541,18 +1642,22 @@ async function printConfiguredCopies(receipts, config) {
     }
 }
 
-async function sendConfiguredCopies(receipts, config) {
+async function sendConfiguredCopies(receipts, config, jobId) {
     const copies = getPrintCopies(config)
     const receiptList = Array.isArray(receipts) ? receipts : [receipts]
+    if (separatePrinters(config) || (jobId && fs.existsSync(copyProgressPath(config, jobId)))) {
+        return sendIndependentCopies(receiptList, config, jobId)
+    }
 
     for (let copy = 1; copy <= copies; copy += 1) {
         const receipt = receiptList[Math.min(copy - 1, receiptList.length - 1)]
 
+        const route = viaPrinter(config, copy)
         try {
-            if (isWindowsDriver(config)) {
-                await printWindowsReceipt(receipt, config)
+            if (isWindowsDriver(route)) {
+                await printWindowsReceipt(receipt, route)
             } else {
-                await printRaw(receipt, config)
+                await printRaw(receipt, route)
             }
         } catch (error) {
             if (copy > 1 && error && typeof error === 'object') {
@@ -2073,7 +2178,7 @@ async function reprintOrder(orderId, restaurantId = readConfig().RESTAURANT_ID, 
     const print = (async () => {
         activePrinterCycles++
         try {
-            await checkPrinterAvailability(config)
+            await checkConfiguredPrinters(config)
             if (manual) {
                 await printerWorkers.get(restaurantId)?.ready
                 const job = await getNextJob(restaurantId, orderId)
@@ -2675,15 +2780,16 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
 }
 
 async function buildConfiguredReceipts(supabase, orderId, config) {
-    const portableEscPos = usesPortableEscPos(config)
     const receiptData = await printerApi('receipt', { order_id: orderId }, config.RESTAURANT_ID)
-    const firstReceipt = await buildReceipt(null, orderId, config, 1, receiptData, portableEscPos)
+    const firstRoute = viaPrinter(config, 1)
+    const firstReceipt = await buildReceipt(null, orderId, firstRoute, 1, receiptData, usesPortableEscPos(firstRoute))
 
     if (getPrintCopies(config) !== 2) {
         return [firstReceipt]
     }
 
-    const secondReceipt = await buildReceipt(null, orderId, config, 2, receiptData, portableEscPos)
+    const secondRoute = viaPrinter(config, 2)
+    const secondReceipt = await buildReceipt(null, orderId, secondRoute, 2, receiptData, usesPortableEscPos(secondRoute))
     return [firstReceipt, secondReceipt]
 }
 
@@ -2700,11 +2806,12 @@ async function sendClaimedJob(job, receipts, config, attempt, maxAttempts) {
     const copies = getPrintCopies(config) === 2 ? ' (2 vias)' : ''
     sendLog(`Imprimindo pedido: ${job.id} (tentativa ${attempt}/${maxAttempts})${copies}`, id)
     try {
-        await printConfiguredCopies(receipts, config)
+        await printConfiguredCopies(receipts, config, job.id)
     } catch (error) {
         const retryable = error?.printRetryable !== false && attempt < maxAttempts
         try {
             await updateJob(id, job.id, { status: retryable ? 'queued' : 'failed', last_error: String(error.message || error) })
+            if (!retryable) clearCopyProgress(config, job.id)
         } catch (statusError) {
             sendLog(`Erro ao liberar pedido ${job.id}: ${statusError.message}`, id)
         }
@@ -2712,6 +2819,7 @@ async function sendClaimedJob(job, receipts, config, attempt, maxAttempts) {
     }
     try {
         await updateJob(id, job.id, { status: 'printed', last_error: null })
+        clearCopyProgress(config, job.id)
     } catch (error) {
         sendLog(`Enviado à impressora, mas não foi possível confirmar o status do pedido ${job.id}: ${error.message}`, id)
     }
@@ -2785,7 +2893,7 @@ async function runPrinterQueue(restaurantId, worker) {
 
             try {
                 const config = readConfig(restaurantId)
-                await checkPrinterAvailability(config)
+                await checkConfiguredPrinters(config)
                 if (lastPrinterProblem) {
                     lastPrinterProblem = ''
                     sendLog('Impressora disponível. Retomando a fila.', restaurantId)
@@ -2887,7 +2995,7 @@ async function testPrint(config) {
             receipt = renderPortableEscPosReceipt(text, config, 1, columns)
         }
     }
-    await printConfiguredCopies(receipt, config)
+    await printConfiguredCopies(receipt, { ...config, PRINT_TWO_COPIES: false, PRINTER_VIA_1: 'primary', PRINTER_SECONDARY: null })
 }
 
 async function saveRestaurantForUser(supabase, session, fallbackEmail = '') {
@@ -3301,6 +3409,13 @@ ipcMain.handle('config:save', async (_, config, restaurantId = readConfig().REST
     }
 
     if (isWindowsDriver(newConfig)) windowsPaperSettings(newConfig)
+    if (newConfig.PRINTER_SECONDARY) {
+        newConfig.PRINTER_SECONDARY = Object.fromEntries(PRINTER_ROUTE_FIELDS.map(key => [key, newConfig.PRINTER_SECONDARY[key]]))
+        if (isWindowsDriver(newConfig.PRINTER_SECONDARY)) windowsPaperSettings(newConfig.PRINTER_SECONDARY)
+    }
+    for (const via of [1, 2]) {
+        if (!newConfig.PRINTER_SECONDARY || newConfig[`PRINTER_VIA_${via}`] !== 'secondary') newConfig[`PRINTER_VIA_${via}`] = 'primary'
+    }
     saveConfig(newConfig)
 
     wakePrinter(printerWorkers.get(restaurantId))

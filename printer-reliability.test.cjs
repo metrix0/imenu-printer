@@ -216,7 +216,7 @@ function renderer(functions, extras = {}) {
         window: { dispatchEvent() {} }, CustomEvent: class {},
         ...extras,
     })
-    vm.runInContext("let currentConfig = {}; let printerSelectionRevision = 0; const fields = ['PRINTER_MODE', 'PRINTER_NAME', 'PRINTER_COM_PORT', 'PRINTER_IP', 'PRINTER_PORT', 'PRINT_TWO_COPIES'];", context)
+    vm.runInContext("let currentConfig = {}; let printerSelectionRevision = 0; let printerEditorId = 'primary'; let printerRoutes = { primary: {}, secondary: null }; const fields = ['PRINTER_MODE', 'PRINTER_NAME', 'PRINTER_COM_PORT', 'PRINTER_IP', 'PRINTER_PORT', 'PRINT_TWO_COPIES'];", context)
     for (const name of functions) {
         const start = rendererSource.indexOf('    function ' + name + '(')
         const rest = rendererSource.slice(start)
@@ -1201,4 +1201,82 @@ test('clipboard failure leaves the same diagnosis available and allows exit', as
     })
     assert.equal(await context.retryPrinterConnection('ENOTFOUND', 'HTTP 503'), false)
     assert.equal(prompts, 2)
+})
+
+test('different printer routes send independently and resume only a known unsent copy', async t => {
+    const { context } = main(t)
+    const config = { RESTAURANT_ID: 'store', PRINTER_MODE: 'usb', PRINTER_NAME: 'Caixa',
+        PRINT_TWO_COPIES: true, PRINTER_VIA_2: 'secondary',
+        PRINTER_SECONDARY: { PRINTER_MODE: 'usb', PRINTER_NAME: 'Cozinha' } }
+    const sent = []
+    let fail = true
+    context.checkPrinterAvailability = async () => {}
+    context.printRaw = async (receipt, route) => {
+        sent.push([receipt, route.PRINTER_NAME])
+        if (fail && route.PRINTER_NAME === 'Caixa') throw context.createOperationError('offline', true)
+    }
+    await assert.rejects(context.printConfiguredCopies(['one', 'two'], config, 'job'),
+        error => error.printRetryable === true && /Via 2 enviada/.test(error.message))
+    fail = false
+    await context.printConfiguredCopies(['one', 'two'], config, 'job')
+    assert.deepEqual(sent, [['one', 'Caixa'], ['two', 'Cozinha'], ['one', 'Caixa']])
+})
+
+test('uncertain output is not resubmitted when the other printer needs a safe retry', async t => {
+    const { context } = main(t)
+    const config = { RESTAURANT_ID: 'store', PRINTER_MODE: 'usb', PRINTER_NAME: 'Caixa',
+        PRINT_TWO_COPIES: true, PRINTER_VIA_2: 'secondary',
+        PRINTER_SECONDARY: { PRINTER_MODE: 'usb', PRINTER_NAME: 'Cozinha' } }
+    const sent = []
+    let fail = true
+    context.checkPrinterAvailability = async () => {}
+    context.printRaw = async (_, route) => {
+        sent.push(route.PRINTER_NAME)
+        if (route.PRINTER_NAME === 'Caixa') throw context.createOperationError('uncertain', false)
+        if (fail) throw context.createOperationError('offline', true)
+    }
+    await assert.rejects(context.printConfiguredCopies(['one', 'two'], config, 'job'), error => error.printRetryable === true)
+    fail = false
+    await assert.rejects(context.printConfiguredCopies(['one', 'two'], config, 'job'), error => error.printRetryable === false)
+    assert.deepEqual(sent, ['Caixa', 'Cozinha', 'Cozinha'])
+})
+
+test('per-copy printer selection uses the same destination for both when selected', async t => {
+    const { context } = main(t)
+    const config = { PRINTER_MODE: 'usb', PRINTER_NAME: 'Caixa', PRINT_TWO_COPIES: true,
+        PRINTER_VIA_1: 'secondary', PRINTER_VIA_2: 'secondary',
+        PRINTER_SECONDARY: { PRINTER_MODE: 'usb', PRINTER_NAME: 'Cozinha' } }
+    const sent = []
+    context.sleep = async () => {}
+    context.printRaw = async (receipt, route) => sent.push([receipt, route.PRINTER_NAME])
+    await context.printConfiguredCopies(['one', 'two'], config)
+    assert.deepEqual(sent, [['one', 'Cozinha'], ['two', 'Cozinha']])
+})
+
+test('separate printer availability does not block a healthy destination', async t => {
+    const { context } = main(t)
+    const config = { PRINTER_MODE: 'usb', PRINTER_NAME: 'Caixa', PRINT_TWO_COPIES: true,
+        PRINTER_VIA_2: 'secondary', PRINTER_SECONDARY: { PRINTER_MODE: 'usb', PRINTER_NAME: 'Cozinha' } }
+    context.checkPrinterAvailability = async route => {
+        if (route.PRINTER_NAME === 'Caixa') throw context.createOperationError('offline', true)
+    }
+    await context.checkConfiguredPrinters(config)
+    context.checkPrinterAvailability = async () => { throw context.createOperationError('offline', true) }
+    await assert.rejects(context.checkConfiguredPrinters(config), /offline/)
+})
+
+test('receipt construction uses each selected transport and its own paper settings', async t => {
+    const { context } = main(t)
+    const config = { RESTAURANT_ID: 'store', PRINTER_MODE: 'usb', PRINTER_NAME: 'Caixa',
+        PRINTER_RENDER_MODE: 'escpos', PRINT_TWO_COPIES: true, PRINTER_VIA_2: 'secondary',
+        PRINTER_SECONDARY: { PRINTER_MODE: 'usb', PRINTER_NAME: 'Cozinha',
+            PRINTER_RENDER_MODE: 'windows', WINDOWS_PAPER_WIDTH_MM: 80 } }
+    const builds = []
+    context.printerApi = async () => ({})
+    context.buildReceipt = async (_, order, route, via) => {
+        builds.push([order, route.PRINTER_NAME, route.PRINTER_RENDER_MODE, route.WINDOWS_PAPER_WIDTH_MM, via])
+        return 'via ' + via
+    }
+    assert.deepEqual(Array.from(await context.buildConfiguredReceipts(null, 'order', config)), ['via 1', 'via 2'])
+    assert.deepEqual(builds, [['order', 'Caixa', 'escpos', undefined, 1], ['order', 'Cozinha', 'windows', 80, 2]])
 })
