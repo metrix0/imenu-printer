@@ -437,7 +437,7 @@
         .printerHelpPanel { margin-top: 12px; }
         .printerHelpPanel .buttonRow { margin-top: 10px; }
         .printerAdvanced { margin-top: 18px; }
-        .printerAdvancedToggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 11px 13px; border-color: var(--border); background: var(--surface-muted); color: var(--text); text-align: left; }
+        .printerAdvancedToggle { display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; min-height: 44px; padding: 11px 13px; border-color: var(--border); background: var(--surface-muted); color: var(--text); text-align: left; }
         .printerAdvancedToggle:hover:not(:disabled) { border-color: var(--border); background: #e8ebee; }
         .printerAdvancedToggle svg { flex: 0 0 auto; transition: transform 220ms ease; }
         .printerAdvancedToggle[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -1030,7 +1030,7 @@
         .sidebarNav button { min-height:40px;padding:8px 10px;line-height:20px; }
         .printerAdvanced { margin-top:16px; }
         .printerAdvancedToggle { padding:4px 0; }
-        .printerAdvancedToggle svg { width:24px;height:24px;padding:0; }
+        .printerAdvancedToggle svg { width:18px;height:18px;padding:0; }
         .receiptViaTabs { margin-bottom:16px; }
         #receiptPaperPrinterRow { margin-bottom:16px; }
         .receiptPaperWidthField { max-width:none;margin:0; }
@@ -1082,6 +1082,10 @@
         #printerSection > .sectionHeader { display:flex;align-items:center;justify-content:space-between;gap:12px; }
         .setupLink { min-height:32px;padding:4px 0;border:0;background:transparent;color:var(--action-hover);font-size:13px;white-space:nowrap; }
         .setupLink:hover:not(:disabled) { border:0;background:transparent;color:var(--action-hover);text-decoration:underline; }
+        html.printerSetupOpen { scrollbar-gutter:stable; }
+        @supports not (scrollbar-gutter:stable) {
+            html.printerSetupOpen { overflow-y:scroll; }
+        }
         .appShell.setupMode { display:block; }
         .setupMode .sidebar,.setupMode #ordersSection,.setupMode #printHistoryDescription,
         .setupMode .contentStack > :not(#printerSection),.setupMode #printerSection > .sectionHeader,
@@ -1323,7 +1327,7 @@
                 </div>
                 <div class="printerAdvanced">
                     <button id="advancedPrinterToggle" class="printerAdvancedToggle" type="button" aria-expanded="false" aria-controls="advancedPrinterFields" onclick="toggleAdvancedPrinterSettings()">
-                        Configuração avançada
+                        Configurações avançadas
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <div id="advancedPrinterFields" class="printerAdvancedContent" aria-hidden="true" inert>
@@ -1367,7 +1371,7 @@
                 </div>
 
                     <div class="buttonRow">
-                        <button class="soft" type="button" onclick="saveConfig()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2zM7 3v6h10V3M7 21v-8h10v8"/></svg>Salvar configuração avançada</button>
+                        <button class="soft" type="button" onclick="saveConfig()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2zM7 3v6h10V3M7 21v-8h10v8"/></svg>Salvar configurações avançadas</button>
                     </div>
                         </div>
                     </div>
@@ -1444,7 +1448,7 @@
 
                 <div class="printerAdvanced">
                     <button id="advancedPrinterToggle2" class="printerAdvancedToggle" type="button" aria-expanded="false" aria-controls="advancedPrinterFields2" onclick="toggleAdvancedPrinterSettings('secondary')">
-                        Configuração avançada
+                        Configurações avançadas
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <div id="advancedPrinterFields2" class="printerAdvancedContent" aria-hidden="true" inert>
@@ -1488,7 +1492,7 @@
                 </div>
 
                     <div class="buttonRow">
-                        <button class="soft" type="button" onclick="saveConfig('secondary')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2zM7 3v6h10V3M7 21v-8h10v8"/></svg>Salvar configuração avançada</button>
+                        <button class="soft" type="button" onclick="saveConfig('secondary')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2zM7 3v6h10V3M7 21v-8h10v8"/></svg>Salvar configurações avançadas</button>
                     </div>
                         </div>
                     </div>
@@ -1678,6 +1682,7 @@
     function openPrinterSetup(manual = false) {
         if (setupIsOpen()) return
         document.getElementById('appScreen').classList.add('setupMode')
+        document.documentElement.classList.add('printerSetupOpen')
         document.getElementById('setupHeader').classList.remove('hidden')
         document.getElementById('setupFooter').classList.remove('hidden')
         resetSetupTest()
@@ -1688,6 +1693,7 @@
     function closePrinterSetup() {
         setupGeneration++
         document.getElementById('appScreen').classList.remove('setupMode')
+        document.documentElement.classList.remove('printerSetupOpen')
         document.getElementById('setupHeader').classList.add('hidden')
         document.getElementById('setupFooter').classList.add('hidden')
         setupFeedback()
@@ -1777,7 +1783,7 @@
         showPrinterBluetoothHelp(false, routeId)
         try {
             await saveConfig()
-            discoveryMessage('Impressora selecionada: ' + printer.name + '. Clique em Testar impressão para confirmar.', routeId)
+            discoveryMessage('Impressora selecionada: ' + printerDisplayName(printer) + '. Clique em Testar impressão para confirmar.', routeId)
         } catch (error) {
             discoveryMessage('Não foi possível salvar a impressora. Tente novamente. ' + (error?.message || ''), routeId)
         }
@@ -2345,6 +2351,24 @@
             mode === 'ethernet' ? 'block' : 'none'
     }
 
+    function serialDisplayName(name, port) {
+        const clean = String(name || '').trim()
+        const com = String(port || '').trim()
+        if (!/^COM\d+$/i.test(com)) return clean || com
+        const base = clean.replace(new RegExp('\\s*\\(?\\b' + com + '\\b\\)?\\s*$', 'i'), '').trim()
+        const generic = /^(?:serial padr[aã]o por link bluetooth|standard serial over bluetooth link|dispositivo serial|bluetooth)$/i.test(base)
+        return (generic ? 'Bluetooth' : base || 'Porta serial') + ' (' + com + ')'
+    }
+
+    function printerDisplayName(printer) {
+        return printer.comPort ? serialDisplayName(printer.name, printer.comPort) : printer.name
+    }
+
+    function printerOptionLabel(printer) {
+        const status = !printer.ready ? 'sem conexão' : printer.comPort ? 'não confirmado' : 'instalada'
+        return printerDisplayName(printer) + ' · ' + status
+    }
+
     async function detectPrinters(routeId = 'primary') {
         if (routeId === 'secondary' && !printerRoutes.secondary) return
         if (printerUi[routeId].scan) return
@@ -2366,8 +2390,7 @@
             for (const port of result.comPorts || []) {
                 const option = document.createElement('option')
                 option.value = port.path
-                option.textContent = port.friendlyName
-                    ? port.friendlyName + ' (' + port.path + ')' : port.path
+                option.textContent = port.friendlyName ? serialDisplayName(port.friendlyName, port.path) : port.path
                 comSelect.appendChild(option)
             }
             for (const printer of result.windowsPrinters || []) {
@@ -2385,7 +2408,7 @@
             for (const printer of printerUi[routeId].devices) {
                 const option = document.createElement('option')
                 option.value = printer.id
-                option.textContent = printer.name + ' — ' + printer.detail
+                option.textContent = printerOptionLabel(printer)
                 select.appendChild(option)
             }
 
@@ -2401,7 +2424,7 @@
             showPrinterBluetoothHelp(false, routeId)
             if (saved) {
                 select.value = saved.id
-                discoveryMessage(saved.name + ' selecionada. Clique em Testar impressão.', routeId)
+                discoveryMessage(printerDisplayName(saved) + ' selecionada. Clique em Testar impressão.', routeId)
             } else if (isPrinterConfigured(routeId)) {
                 discoveryMessage(selectedConfig.PRINTER_MODE === 'ethernet'
                     ? 'Configuração de rede mantida. Clique em Testar impressão.'
