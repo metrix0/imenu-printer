@@ -14,7 +14,7 @@
             --muted: #626973;
             --muted-2: #818994;
             --border: #e2e5e9;
-            --background: #f7f8fa;
+            --background: #f5f5f5;
             --surface: #ffffff;
             --surface-muted: #f1f3f5;
             --green: #158f4f;
@@ -392,9 +392,8 @@
         .card {
             padding: 20px;
             border: 1px solid var(--border);
-            border-radius: 12px;
+            border-radius: 10px;
             background: var(--surface);
-            box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
             scroll-margin-top: 18px;
         }
 
@@ -941,18 +940,85 @@
             .printHistoryRow { grid-template-columns: minmax(0, 1fr) auto; }
             .printHistoryButton { grid-column: 1 / -1; width: 100%; }
         }
-    </style>
+    
+        /* Panel visual primitives, adapted to the standalone renderer. */
+        .panelIcon { width:16px;height:16px;flex:0 0 16px;vertical-align:middle; }
+        button:has(> .panelIcon) { display:inline-flex;align-items:center;justify-content:center;gap:8px; }
+        .sidebarNav button { display:flex;align-items:center;justify-content:flex-start;gap:10px; }
+        .sidebarNav button[aria-current="location"] { background:var(--action-soft);color:var(--action-hover); }
+        .sectionGroup { min-width:0;scroll-margin-top:18px; }
+        .sectionHeader { margin:0 0 12px; }
+        .sectionHeading { display:flex;align-items:center;gap:10px; }
+        .sectionHeading h1,.sectionHeading h2 { margin:0;font-size:20px;font-weight:600;line-height:28px;letter-spacing:normal; }
+        .sectionIcon { display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border-radius:50%;background:var(--action-soft);color:var(--action-hover); }
+        .sectionHeader .cardDescription { margin:4px 0 0 42px;font-size:13px; }
+        .contentStack { gap:24px; }
+        .pageHero { margin-bottom:20px;align-items:center; }
+        .card { padding:18px; }
+        .historyBody { background:white;border:1px solid var(--border);border-radius:10px;overflow:hidden; }
+        .historyBody .printHistoryList { gap:0; }
+        .historyBody .printHistoryRow { border:0;border-radius:0;padding:14px 16px; }
+        .historyBody .printHistoryRow + .printHistoryRow { border-top:1px solid var(--border); }
+        .historyBody .historyPagination { padding:12px 16px;border-top:1px solid var(--border);margin:0; }
+        .historyBody .printHistoryMessage { border:0; }
+        .historyBody .error { margin:12px 16px; }
+        .printHistoryCustomer { font-size:12px; }
+        .printHistoryStatus,.statusBox { display:inline-flex;align-items:center;gap:4px;border:0;border-radius:999px;padding:4px 8px;font-size:11px;font-weight:500;line-height:1;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--badge-border,#e5e7eb); }
+        .printHistoryStatus,.statusBox.active { --badge-border:#bbf7d0;background:#f0fdf4;color:#15803d; }
+        .printHistoryStatus.queued { --badge-border:#fed7aa;background:#fff7ed;color:#9a3412; }
+        .printHistoryStatus.printing { --badge-border:#bfdbfe;background:#eff6ff;color:#1d4ed8; }
+        .printHistoryStatus.failed,.statusBox.inactive { --badge-border:#fecaca;background:#fef2f2;color:#b91c1c; }
+        .badgeCount { display:inline-flex;align-items:center;gap:2px;margin-left:2px; }
+        .badgeCount .panelIcon { width:12px;height:12px;flex-basis:12px; }
+        .printerAdvanced { padding-top:10px;border-top:1px solid var(--border); }
+        .printerAdvancedToggle { min-height:36px;padding:4px 0;border:0;background:transparent;font-size:14px;font-weight:500; }
+        .printerAdvancedToggle:hover:not(:disabled) { border:0;background:transparent;color:var(--action-hover); }
+        .printerAdvancedToggle svg { width:24px;height:24px;padding:3px;color:var(--muted);transition:transform 200ms; }
+        .printerAdvancedContent { transition:grid-template-rows 200ms ease-in-out,opacity 200ms ease-in-out; }
+        .receiptViaTabs { gap:20px;border-bottom:1px solid var(--border); }
+        .receiptViaTab,.receiptViaTab.active { min-height:40px;padding:10px 0;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;font-size:13px; }
+        .receiptViaTab.active { color:var(--action-hover);border-bottom-color:var(--action); }
+        .receiptViaTab:hover:not(:disabled) { border-color:transparent;background:transparent;color:var(--action-hover); }
+        .receiptViaTab.active:hover:not(:disabled) { border-bottom-color:var(--action); }
+        label { color:var(--text);line-height:18px; }
+        .panelDropdown { position:relative;min-width:0; }
+        .panelDropdown select { position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0;pointer-events:none; }
+        .dropdownTrigger { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--border);background:white;color:var(--text);font-size:14px;font-weight:400;text-align:left; }
+        .dropdownTrigger:hover:not(:disabled) { border-color:var(--border);background:#f7f8fa; }
+        .dropdownTrigger[aria-expanded="true"],.dropdownTrigger:focus-visible { border-color:var(--action);outline:none; }
+        .dropdownTrigger:disabled { background:var(--surface-muted);color:var(--muted);opacity:1; }
+        .dropdownTrigger span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+        .dropdownTrigger .panelIcon { color:var(--muted);transition:transform 150ms; }
+        .dropdownTrigger[aria-expanded="true"] .panelIcon { transform:rotate(180deg); }
+        .dropdownMenu { position:fixed;z-index:90;background:white;border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 20px #1d1d1d12;max-height:256px;overflow:auto;padding:6px; }
+        .dropdownOption { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:40px;text-align:left;padding:9px 10px;border:0;border-radius:5px;background:white;color:var(--text);font-size:14px;font-weight:400; }
+        .dropdownOption:hover:not(:disabled),.dropdownOption:focus-visible { background:var(--surface-muted);outline:0; }
+        .dropdownOption[aria-selected="true"] { background:var(--action-soft);color:var(--action-hover); }
+        .bootScreen { position:fixed;inset:0;z-index:100;background:white;display:grid;place-items:center;padding:0;animation:splashShow 0s 200ms both; }
+        .splashContent { display:flex;flex-direction:column;align-items:center;gap:24px; }
+        .splashLogo { width:168px;height:auto;animation:splashReveal 480ms cubic-bezier(.2,.75,.2,1) 200ms both; }
+        .splashTrack { width:80px;height:4px;background:#fff1ea;border-radius:99px;overflow:hidden; }
+        .splashProgress { width:50%;height:100%;background:var(--brand);border-radius:99px;animation:splashProgress 1050ms ease-in-out 200ms infinite backwards; }
+        @keyframes splashShow { from { opacity:0;visibility:hidden; } to { opacity:1;visibility:visible; } }
+        @keyframes splashReveal { from { clip-path:inset(0 78% 0 0);transform:translateX(39%); } to { clip-path:inset(0);transform:translateX(0); } }
+        @keyframes splashProgress { from { transform:translateX(-100%); } to { transform:translateX(200%); } }
+        @media(prefers-reduced-motion:reduce){.splashLogo,.splashProgress{animation:none}.splashProgress{transform:translateX(50%)}}
+        @media(max-width:720px){.sectionHeader .cardDescription{margin-left:0}.historyBody .printHistoryRow{padding:12px}.sidebarNav button{width:auto}}
+
+            button.dropdownTrigger:has(> .panelIcon),button.dropdownOption:has(> .panelIcon) { display:flex;justify-content:space-between;text-align:left; }
+        .pageHero { margin-bottom:0; }
+        #printHistoryDescription { margin:5px 0 14px 42px; }
+        .printHistoryButton { display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px; }
+        .printHistoryButton::before { content:"";width:14px;height:14px;flex:0 0 14px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.75%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6zM18 12h.01%27/%3E%3C/svg%3E") center/contain no-repeat; }
+        .badgeCount { gap:3px;margin-left:3px; }
+        .dropdownTrigger[aria-expanded="true"]:hover:not(:disabled) { border-color:var(--action); }
+        @media(max-width:720px){#printHistoryDescription{margin-left:0}}
+</style>
 </head>
 
 <body>
-<div id="bootScreen" class="bootScreen" role="status" aria-live="polite">
-    <div class="bootContent">
-        <div class="loginLogo">
-            <img class="brandMarkImage" src="./favicon.png" alt="iMenu" />
-            <div><h1>iMenu Impressora</h1><p>Impressão automática dos pedidos</p></div>
-        </div>
-        <p class="bootMessage"><span class="bootSpinner" aria-hidden="true"></span>Iniciando impressora...</p>
-    </div>
+<div id="bootScreen" class="bootScreen" role="status" aria-label="Carregando o iMenu">
+    <div class="splashContent"><img src="CombinationMarkLogo_Brand.png" alt="" class="splashLogo" /><div class="splashTrack" aria-hidden="true"><div class="splashProgress"></div></div></div>
 </div>
 <div id="loginScreen" class="loginScreen hidden">
     <div class="loginWrap">
@@ -1012,11 +1078,11 @@
         </div>
 
         <nav class="sidebarNav" aria-label="Navegação">
-            <button type="button" onclick="scrollToSection('ordersSection')">Pedidos</button>
-            <button type="button" onclick="scrollToSection('printerSection')">Impressora</button>
-            <button type="button" onclick="scrollToSection('receiptSection')">Comanda</button>
-            <button type="button" onclick="scrollToSection('logsSection')">Registros</button>
-            <button class="sidebarCloseApp" type="button" onclick="closeApplication()">Fechar Aplicativo</button>
+            <button type="button" data-section="ordersSection" onclick="scrollToSection('ordersSection')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 9h6M9 13h6M9 17h4"/></svg>Pedidos</button>
+            <button type="button" data-section="printerSection" onclick="scrollToSection('printerSection')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6zM18 12h.01"/></svg>Impressora</button>
+            <button type="button" data-section="receiptSection" onclick="scrollToSection('receiptSection')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3l2 2 2-2 2 2 2-2 2 2 2-2 2 2 2-2v18l-2-2-2 2-2-2-2 2-2-2-2 2-2-2-2 2zM8 9h8M8 13h8M8 17h4"/></svg>Comanda</button>
+            <button type="button" data-section="logsSection" onclick="scrollToSection('logsSection')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg>Registros</button>
+            <button class="sidebarCloseApp" type="button" onclick="closeApplication()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg>Fechar aplicativo</button>
         </nav>
 
         <div class="sidebarBottom">
@@ -1056,21 +1122,16 @@
 
     <main class="appMain">
         <section id="ordersSection" class="pageHero">
-            <div><h1>Pedidos</h1></div>
+            <div class="sectionHeading"><span class="sectionIcon"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 9h6M9 13h6M9 17h4"/></svg></span><h1>Pedidos recentes</h1></div>
             <div id="printerStatus" class="statusBox inactive">
                 Impressora não configurada
             </div>
         </section>
+        <p id="printHistoryDescription" class="cardDescription">Acompanhe a fila de impressão.</p>
 
         <div class="contentStack">
-            <section id="historySection" class="card">
-                <div class="cardHeader">
-                    <div>
-                        <h2 class="cardTitle">Pedidos recentes</h2>
-                        <p id="printHistoryDescription" class="cardDescription">Acompanhe a fila de impressão.</p>
-                    </div>
-                    <button class="ghost" type="button" onclick="loadPrintHistory()">Atualizar</button>
-                </div>
+            <section id="historySection" class="sectionGroup">
+                <div class="historyBody">
 
                 <p id="printHistoryError" class="error hidden" role="alert"></p>
                 <div id="printHistoryList" class="printHistoryList">
@@ -1084,15 +1145,16 @@
                         <button id="historyNext" type="button" onclick="changePrintHistoryPage(1)">Próxima</button>
                     </div>
                 </div>
+            </div>
             </section>
 
-            <section id="printerSection" class="card">
-                <div class="cardHeader">
+            <section id="printerSection" class="sectionGroup">
+                <div class="sectionHeader">
                     <div>
-                        <h2 id="printerTitle" class="cardTitle">Impressoras</h2>
+                        <div class="sectionHeading"><span class="sectionIcon"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6zM18 12h.01"/></svg></span><h2 id="printerTitle" class="cardTitle">Impressoras</h2></div>
                         <p id="printerDescription" class="cardDescription">Configure as impressoras conectadas a este computador.</p>
                     </div>
-                </div>
+                </div><div class="card">
                 <div class="field printerPrimaryField">
                     <label for="PRINTER_DEVICE">Sua impressora</label>
                     <select id="PRINTER_DEVICE" onchange="selectDiscoveredPrinter()">
@@ -1106,7 +1168,7 @@
                         <p class="connectionHelp">Se a impressora usa Bluetooth, confira o pareamento nas configurações do Windows. Se usa USB, verifique o cabo. Depois procure novamente. Não é necessário reinstalar o iMenu.</p>
                         <div class="buttonRow">
                             <button class="soft" type="button" onclick="openBluetoothSettings()">Abrir Bluetooth do Windows</button>
-                            <button class="soft" type="button" onclick="detectPrinters()">Verificar novamente</button>
+                            <button class="soft" type="button" onclick="detectPrinters()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 2M4 17l2 2a8 8 0 0 0 13-3"/></svg>Verificar novamente</button>
                         </div>
                     </div>
                 </div>
@@ -1135,15 +1197,15 @@
                     </div>
                 </div>
                 <div class="buttonRow printerActions">
-                    <button class="soft" type="button" onclick="detectPrinters()">Procurar novamente</button>
-                    <button type="button" id="printerTestButton" onclick="testPrinter()">Testar impressão</button>
+                    <button class="soft" type="button" onclick="detectPrinters()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Procurar novamente</button>
+                    <button type="button" id="printerTestButton" onclick="testPrinter()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6zM18 12h.01"/></svg>Testar impressão</button>
                 </div>
 
 
                 <div class="printerAdvanced">
                     <button id="advancedPrinterToggle" class="printerAdvancedToggle" type="button" aria-expanded="false" aria-controls="advancedPrinterFields" onclick="toggleAdvancedPrinterSettings()">
                         Configuração avançada (opcional)
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <div id="advancedPrinterFields" class="printerAdvancedContent" aria-hidden="true" inert>
                         <div class="printerAdvancedInner">
@@ -1186,14 +1248,14 @@
                 </div>
 
                     <div class="buttonRow">
-                        <button class="soft" type="button" onclick="saveConfig()">Salvar configuração avançada</button>
+                        <button class="soft" type="button" onclick="saveConfig()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2zM7 3v6h10V3M7 21v-8h10v8"/></svg>Salvar configuração avançada</button>
                     </div>
                         </div>
                     </div>
                 </div>
 
                 <div id="addPrinterRow" class="buttonRow">
-                    <button id="addPrinterButton" class="soft" type="button" onclick="addPrinter()">+ Adicionar impressora</button>
+                    <button id="addPrinterButton" class="soft" type="button" onclick="addPrinter()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar impressora</button>
                 </div>
                 <div id="primaryCopiesMount">
                 <label class="checkboxOption printerCopies" for="PRINT_TWO_COPIES">
@@ -1204,15 +1266,16 @@
                     </span>
                 </label>
                 </div>
+            </div>
             </section>
 
-            <section id="printerSection2" class="card hidden">
-                <div class="cardHeader">
+            <section id="printerSection2" class="sectionGroup hidden">
+                <div class="sectionHeader">
                     <div>
-                        <h2 class="cardTitle">Impressora 2</h2>
+                        <div class="sectionHeading"><span class="sectionIcon"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6zM18 12h.01"/></svg></span><h2 class="cardTitle">Impressora 2</h2></div>
                         <p class="cardDescription">Configure a impressora 2 conectada a este computador.</p>
                     </div>
-                </div>
+                </div><div class="card">
                 <div class="field printerPrimaryField">
                     <label for="PRINTER_DEVICE2">Sua impressora</label>
                     <select id="PRINTER_DEVICE2" onchange="selectDiscoveredPrinter('secondary')">
@@ -1226,7 +1289,7 @@
                         <p class="connectionHelp">Se a impressora usa Bluetooth, confira o pareamento nas configurações do Windows. Se usa USB, verifique o cabo. Depois procure novamente. Não é necessário reinstalar o iMenu.</p>
                         <div class="buttonRow">
                             <button class="soft" type="button" onclick="openBluetoothSettings('secondary')">Abrir Bluetooth do Windows</button>
-                            <button class="soft" type="button" onclick="detectPrinters('secondary')">Verificar novamente</button>
+                            <button class="soft" type="button" onclick="detectPrinters('secondary')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 2M4 17l2 2a8 8 0 0 0 13-3"/></svg>Verificar novamente</button>
                         </div>
                     </div>
                 </div>
@@ -1255,15 +1318,15 @@
                     </div>
                 </div>
                 <div class="buttonRow printerActions">
-                    <button class="soft" type="button" onclick="detectPrinters('secondary')">Procurar novamente</button>
-                    <button type="button" id="printerTestButton2" onclick="testPrinter('secondary')">Testar impressão</button>
+                    <button class="soft" type="button" onclick="detectPrinters('secondary')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Procurar novamente</button>
+                    <button type="button" id="printerTestButton2" onclick="testPrinter('secondary')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6zM18 12h.01"/></svg>Testar impressão</button>
                 </div>
 
 
                 <div class="printerAdvanced">
                     <button id="advancedPrinterToggle2" class="printerAdvancedToggle" type="button" aria-expanded="false" aria-controls="advancedPrinterFields2" onclick="toggleAdvancedPrinterSettings('secondary')">
                         Configuração avançada (opcional)
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <div id="advancedPrinterFields2" class="printerAdvancedContent" aria-hidden="true" inert>
                         <div class="printerAdvancedInner">
@@ -1306,37 +1369,40 @@
                 </div>
 
                     <div class="buttonRow">
-                        <button class="soft" type="button" onclick="saveConfig('secondary')">Salvar configuração avançada</button>
+                        <button class="soft" type="button" onclick="saveConfig('secondary')"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2zM7 3v6h10V3M7 21v-8h10v8"/></svg>Salvar configuração avançada</button>
                     </div>
                         </div>
                     </div>
                 </div>
 
                 <div class="buttonRow">
-                    <button class="soft" type="button" onclick="removePrinter()">Remover impressora</button>
+                    <button class="soft" type="button" onclick="removePrinter()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>Remover impressora</button>
                 </div>
+            </div>
             </section>
 
-            <section id="receiptSection" class="card">
-                <div class="cardHeader">
+            <section id="receiptSection" class="sectionGroup">
+                <div class="sectionHeader">
                     <div>
-                        <h2 class="cardTitle">Comanda</h2>
+                        <div class="sectionHeading"><span class="sectionIcon"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3l2 2 2-2 2 2 2-2 2 2 2-2 2 2 2-2v18l-2-2-2 2-2-2-2 2-2-2-2 2-2-2-2 2zM8 9h8M8 13h8M8 17h4"/></svg></span><h2 class="cardTitle">Comanda</h2></div>
                         <p class="cardDescription">Personalize o que sai no papel.</p>
                     </div>
-                </div>
+                </div><div class="card">
                 <div id="receiptSettingsMount">
                     <p class="printHistoryMessage">Carregando personalização...</p>
                 </div>
+            </div>
             </section>
 
-            <section id="logsSection" class="card">
-                <div class="cardHeader">
+            <section id="logsSection" class="sectionGroup">
+                <div class="sectionHeader">
                     <div>
-                        <h2 class="cardTitle">Registros</h2>
+                        <div class="sectionHeading"><span class="sectionIcon"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg></span><h2 class="cardTitle">Registros</h2></div>
                         <p class="cardDescription">Últimas ações da impressora.</p>
                     </div>
-                </div>
+                </div><div class="card">
                 <div id="logs" class="logsBox"></div>
+            </div>
             </section>
         </div>
     </main>
@@ -1722,7 +1788,14 @@
                     if (counts ? !(counts[key] > 0) : key !== row.status) continue
                     const status = document.createElement('span')
                     status.className = `printHistoryStatus ${key}`
-                    status.textContent = counts ? `${label}: ${counts[key]}` : label
+                    status.textContent = label
+                    if (counts) {
+                        const count = document.createElement('span')
+                        count.className = 'badgeCount'
+                        count.innerHTML = "<svg class=\"panelIcon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"/><path d=\"M6 14h12v8H6zM18 12h.01\"/></svg>"
+                        count.append(String(counts[key]))
+                        status.append(count)
+                    }
                     statuses.appendChild(status)
                 }
 
@@ -2322,6 +2395,92 @@
     init()
 </script>
 <script src="receipt-settings.js"></script>
+<script>
+(() => {
+    const entries = new WeakMap();
+    let active = null;
+    const down = "<svg class=\"panelIcon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"/></svg>";
+    const check = "<svg class=\"panelIcon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m5 12 4 4L19 6\"/></svg>";
+    function close(restore = false) {
+        if (!active) return;
+        const {button,menu} = active;
+        active = null; menu.remove(); button.setAttribute('aria-expanded','false');
+        if (restore) button.focus();
+    }
+    function position(entry) {
+        const rect = entry.button.getBoundingClientRect();
+        if (!rect.width || rect.bottom < 0 || rect.top > innerHeight) return close();
+        const below = innerHeight - rect.bottom - 8;
+        const above = rect.top - 8;
+        const upward = below < Math.min(entry.menu.scrollHeight,256) && above > below;
+        entry.menu.style.left = rect.left + 'px';
+        entry.menu.style.width = rect.width + 'px';
+        entry.menu.style.maxHeight = Math.max(56,Math.min(256,upward ? above : below))+'px';
+        entry.menu.style.top = (upward ? rect.top - entry.menu.offsetHeight - 6 : rect.bottom + 6)+'px';
+    }
+    function sync(entry) {
+        const {select,button,label} = entry;
+        label.textContent = select.selectedOptions[0]?.label || 'Selecione';
+        button.disabled = select.disabled;
+        if (select.disabled && active === entry) close();
+    }
+    function open(entry, focus = true) {
+        if (entry.select.disabled) return;
+        if (active === entry) return close(true);
+        close();
+        const menu = document.createElement('div');
+        menu.className = 'dropdownMenu'; menu.id = entry.button.getAttribute('aria-controls');
+        menu.setAttribute('role','listbox');
+        menu.setAttribute('aria-label',entry.button.getAttribute('aria-label'));
+        entry.menu = menu; active = entry;
+        for (const [i,opt] of [...entry.select.options].entries()) {
+            const item = document.createElement('button'); item.type='button';item.className='dropdownOption';
+            item.setAttribute('role','option');item.setAttribute('aria-selected',String(i===entry.select.selectedIndex));
+            item.disabled=opt.disabled || !!opt.closest('optgroup')?.disabled;
+            item.textContent=opt.label;
+            if(i===entry.select.selectedIndex)item.insertAdjacentHTML('beforeend',check);
+            item.onclick=()=>{entry.select.selectedIndex=i;entry.select.dispatchEvent(new Event('input',{bubbles:true}));entry.select.dispatchEvent(new Event('change',{bubbles:true}));sync(entry);close(true);};
+            menu.append(item);
+        }
+        document.body.append(menu);entry.button.setAttribute('aria-expanded','true');position(entry);
+        if(focus)(menu.querySelector('[aria-selected="true"]:not(:disabled)') || menu.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
+        menu.onkeydown=e=>{
+            const options=[...menu.querySelectorAll('button:not(:disabled)')];const i=options.indexOf(document.activeElement);
+            if(e.key==='Escape'||e.key==='Tab'){if(e.key==='Escape')e.preventDefault();close(true);return;}
+            if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();options[e.key==='Home'?0:e.key==='End'?options.length-1:(i+(e.key==='ArrowDown'?1:-1)+options.length)%options.length]?.focus();}
+        };
+    }
+    function enhance(select) {
+        if(entries.has(select) || select.multiple || select.size>1)return;
+        const wrap=document.createElement('div');wrap.className='panelDropdown';
+        const button=document.createElement('button');button.type='button';button.className='dropdownTrigger';
+        const label=document.createElement('span');button.append(label);button.insertAdjacentHTML('beforeend',down);
+        button.setAttribute('aria-haspopup','listbox');button.setAttribute('aria-expanded','false');
+        button.setAttribute('aria-controls',select.id+'-listbox');button.setAttribute('aria-label',select.labels?.[0]?.textContent.trim()||'Selecionar opção');
+        select.before(wrap);wrap.append(select,button);select.tabIndex=-1;select.setAttribute('aria-hidden','true');
+        const entry={select,button,label};entries.set(select,entry);
+        for(const key of ['value','selectedIndex','disabled']){
+            const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,key);
+            Object.defineProperty(select,key,{configurable:true,get(){return d.get.call(this)},set(v){d.set.call(this,v);sync(entry)}});
+        }
+        button.onclick=()=>open(entry);
+        button.onkeydown=e=>{if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();open(entry);}};
+        select.addEventListener('change',()=>sync(entry));
+        select.labels?.[0]?.addEventListener('click',e=>{if(e.target===button||button.contains(e.target))return;e.preventDefault();button.focus();});
+        new MutationObserver(()=>{sync(entry);if(active===entry)close();}).observe(select,{childList:true,subtree:true,attributes:true,characterData:true});
+        sync(entry);
+    }
+    const scan=()=>document.querySelectorAll('select').forEach(enhance);
+    scan();new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches('select')||n.querySelector('select')))))scan();if(active&&!active.button.isConnected)close();}).observe(document.body,{childList:true,subtree:true});
+    document.addEventListener('pointerdown',e=>{if(active&&!active.button.contains(e.target)&&!active.menu.contains(e.target))close();});
+    window.addEventListener('resize',()=>{if(active)position(active);});
+    window.addEventListener('scroll',e=>{if(active&&!active.menu.contains(e.target))position(active);},true);
+    const nav=[...document.querySelectorAll('.sidebarNav [data-section]')];
+    function highlight(){if(document.getElementById('appScreen').classList.contains('hidden'))return;let current=nav[0];for(const b of nav){const section=document.getElementById(b.dataset.section);if(section.getBoundingClientRect().top<=100)current=b;}if(scrollY>0&&innerHeight+scrollY>=document.documentElement.scrollHeight-2)current=nav.at(-1);for(const b of nav){if(b===current)b.setAttribute('aria-current','location');else b.removeAttribute('aria-current');}}
+    window.addEventListener('scroll',highlight,{passive:true});new MutationObserver(highlight).observe(document.getElementById('appScreen'),{attributes:true,attributeFilter:['class']});highlight();
+})();
+</script>
+
 </body>
 </html>
 
