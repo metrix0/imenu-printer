@@ -480,14 +480,17 @@
         }, SAVE_DELAY_MS)
     }
 
-    function toggle(via, suffix, title, content = '') {
+    function toggle(via, suffix, title, content = '', sizes = '') {
         const id = fieldId(via, suffix)
         return `
-            <div class="receiptOption">
-                <label class="receiptOptionLabel" for="${id}">
-                    <span>${title}</span>
-                    <input id="${id}" type="checkbox" role="switch" class="receiptSwitch" />
-                </label>
+            <div class="receiptOption${content ? ' receiptOptionExpandable' : ''}">
+                <div class="receiptOptionRow">
+                    <label class="receiptOptionLabel" for="${id}">
+                        <input id="${id}" type="checkbox" class="receiptCheck" />
+                        <span>${title}</span>
+                    </label>
+                    ${sizes}
+                </div>
                 ${content ? `<div id="${id}_CONTENT" class="receiptOptionContent" aria-hidden="true" inert><div class="receiptOptionInner"><div class="receiptOptionField">${content}</div></div></div>` : ''}
             </div>
         `
@@ -496,8 +499,12 @@
     function syncOption(via, suffix) {
         const id = fieldId(via, suffix)
         const content = document.getElementById(id + '_CONTENT')
-        if (!content) return
         const enabled = checked(id)
+        const control = document.getElementById(id)
+        if (control?.type !== 'checkbox') return
+        const option = control.closest('.receiptOption')
+        option?.querySelectorAll('.receiptSizeButton').forEach(button => { button.disabled = !enabled })
+        if (!content) return
         content.classList.toggle('isOpen', enabled)
         content.setAttribute('aria-hidden', String(!enabled))
         content.inert = !enabled
@@ -505,6 +512,23 @@
 
     function syncOptions(via) {
         for (const suffix of VIA_SUFFIXES) syncOption(via, suffix)
+        for (const suffix of ['TEXT_SIZE', 'ORDER_SIZE', 'ITEM_SIZE', 'TOTAL_SIZE', 'LOGO_SIZE']) syncSize(via, suffix)
+    }
+
+    function sizeControl(via, suffix, label, options) {
+        const id = fieldId(via, suffix)
+        return `<div class="receiptSizeControl" role="group" aria-label="${label}" data-size-field="${id}">
+            <input type="hidden" id="${id}" value="${DEFAULTS[suffix]}" />
+            ${options.map((option, index) => `<button type="button" class="receiptSizeButton" data-size="${option.value}" aria-label="${label}: ${option.label}" title="${option.label}" aria-pressed="${option.value === DEFAULTS[suffix]}"><span style="font-size:${options.length === 2 && index === 1 ? 17 : 11 + index * 3}px">A</span></button>`).join('')}
+        </div>`
+    }
+
+    function syncSize(via, suffix) {
+        const field = document.getElementById(fieldId(via, suffix))
+        if (!field) return
+        field.parentElement.querySelectorAll('.receiptSizeButton').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.size === field.value))
+        })
     }
 
     function selectField(via, suffix, label, options) {
@@ -526,26 +550,18 @@
             <div id="${fieldId(via, 'LOGO_CONTROLS')}" class="receiptLogoControls hidden">
                 <input id="${fieldId(via, 'LOGO_PATH')}" type="hidden" />
                 <div class="field" style="margin-top:0">
-                    <label>Arquivo local</label>
                     <div class="receiptLogoFileRow">
                         <button class="ghost" id="${fieldId(via, 'LOGO_SELECT')}" type="button">Selecionar imagem</button>
                         <span id="${fieldId(via, 'LOGO_FILE_NAME')}" class="receiptLogoFileName">Nenhuma imagem selecionada</span>
                     </div>
                     <p class="localOnly">PNG ou JPG. O arquivo fica somente neste computador.</p>
                 </div>
-                <div class="receiptFieldsGrid">
-                    <div class="field" style="margin-top:0">
+                <div class="field" style="margin-top:12px">
                         <label for="${fieldId(via, 'LOGO_POSITION')}">Posição do logo</label>
                         <select id="${fieldId(via, 'LOGO_POSITION')}">
                             <option value="top">No topo</option>
                             <option value="bottom">No final</option>
                         </select>
-                    </div>
-                    ${selectField(via, 'LOGO_SIZE', 'Tamanho do logo', [
-                        { value: 'small', label: 'Pequeno' },
-                        { value: 'medium', label: 'Médio' },
-                        { value: 'large', label: 'Grande' },
-                    ])}
                 </div>
             </div>
         `
@@ -560,12 +576,10 @@
         return `
             <div id="receiptViaPanel${via}" class="${via === 1 ? '' : 'hidden'}">
                 <div class="field" style="margin-top:0">
-                    <label for="${fieldId(via, 'TITLE')}">Título da Via ${via}</label>
-                    <input id="${fieldId(via, 'TITLE')}" maxlength="24" placeholder="Ex.: Cozinha" />
+                    <input id="${fieldId(via, 'TITLE')}" aria-label="Título da Via ${via}" maxlength="24" placeholder="Título da Via ${via}" />
                 </div>
                 <div class="receiptFieldsGrid receiptAppearanceFields">
-                    ${selectField(via, 'TEXT_SIZE', 'Tamanho do texto', sizes.slice(0,2))}
-                    ${selectField(via, 'ITEM_SIZE', 'Tamanho dos itens', sizes.slice(0,2))}
+                    <div class="receiptTextSize"><span>Tamanho do texto</span>${sizeControl(via, 'TEXT_SIZE', 'Tamanho do texto', sizes.slice(0,2))}</div>
                     ${selectField(via, 'SPACING', 'Espaçamento', [
                         { value: 'compact', label: 'Compacto' },
                         { value: 'normal', label: 'Normal' },
@@ -575,18 +589,21 @@
                 <div class="receiptOptionGroup">
                     <h3 class="receiptOptionHeading">Conteúdo da comanda</h3>
                     <div class="receiptOptionList">
-                        ${toggle(via, 'SHOW_ORDER_NUMBER', 'Número do pedido', selectField(via, 'ORDER_SIZE', 'Tamanho', sizes))}
+                        ${toggle(via, 'SHOW_ORDER_NUMBER', 'Número do pedido', '', sizeControl(via, 'ORDER_SIZE', 'Tamanho do número do pedido', sizes))}
                         ${toggle(via, 'SHOW_ORDER_TIME', 'Horário do pedido')}
                         ${toggle(via, 'SHOW_CUSTOMER_NAME', 'Nome do cliente')}
                         ${toggle(via, 'SHOW_CUSTOMER_PHONE', 'Telefone')}
                         ${toggle(via, 'SHOW_ADDRESS', 'Endereço')}
                         ${toggle(via, 'SHOW_PAYMENT', 'Pagamento')}
+                        <div class="receiptOption"><div class="receiptOptionRow"><span class="receiptOptionLabel">Itens</span>${sizeControl(via, 'ITEM_SIZE', 'Tamanho dos itens', sizes.slice(0,2))}</div></div>
                         ${toggle(via, 'SHOW_ITEM_PRICES', 'Preços')}
                         ${toggle(via, 'SHOW_SUBITEMS', 'Complementos')}
                         ${toggle(via, 'SHOW_OBSERVATIONS', 'Observações')}
-                        ${toggle(via, 'SHOW_TOTALS', 'Totais', selectField(via, 'TOTAL_SIZE', 'Tamanho', sizes))}
+                        ${toggle(via, 'SHOW_TOTALS', 'Totais', '', sizeControl(via, 'TOTAL_SIZE', 'Tamanho dos totais', sizes))}
                         ${toggle(via, 'SHOW_FOOTER', 'Texto no final', `<input id="${fieldId(via, 'FOOTER_TEXT')}" aria-label="Texto no final" maxlength="120" placeholder="Ex.: Obrigado!" />`)}
-                        ${toggle(via, 'SHOW_LOGO', 'Logo na comanda', logoControls(via))}
+                        ${toggle(via, 'SHOW_LOGO', 'Logo na comanda', logoControls(via), sizeControl(via, 'LOGO_SIZE', 'Tamanho do logo', [
+                            { value: 'small', label: 'Pequeno' }, { value: 'medium', label: 'Médio' }, { value: 'large', label: 'Grande' },
+                        ]))}
                     </div>
                 </div>
             </div>
@@ -831,9 +848,19 @@
             ]) {
                 document.getElementById(fieldId(via, suffix))?.addEventListener('change', () => {
                     if (via === 2) via2Customized = true
+                    syncSize(via, suffix)
                     scheduleSave()
                 })
             }
+
+            document.getElementById(`receiptViaPanel${via}`).addEventListener('click', event => {
+                const button = event.target.closest('.receiptSizeButton')
+                if (!button || button.disabled) return
+                const field = document.getElementById(button.closest('[data-size-field]').dataset.sizeField)
+                if (!field || field.value === button.dataset.size) return
+                field.value = button.dataset.size
+                field.dispatchEvent(new Event('change', { bubbles: true }))
+            })
 
             document.getElementById(fieldId(via, 'LOGO_SELECT'))?.addEventListener('click', () => {
                 selectLogo(via).catch(() => {})
