@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('api', {
     getConfig: () => ipcRenderer.invoke('config:get'),
+    getOnboardingStatus: () => ipcRenderer.invoke('onboarding:status'),
+    finishOnboarding: () => ipcRenderer.invoke('onboarding:finish'),
     isAuthenticated: () => ipcRenderer.invoke('auth:status'),
     onAuthRequired: callback => {
         ipcRenderer.on('auth:required', (_, restaurantId) => callback(restaurantId))

@@ -1063,6 +1063,50 @@
         .printerCopies { flex-direction:row-reverse;justify-content:space-between; }
         .printerCopies .checkboxOptionText { flex:1; }
         .printerCopies input.receiptSwitch { width:38px;min-height:22px;height:22px;flex:0 0 38px; }
+    
+        .setupHeader,.setupFooter,.setupFeedback { display:none; }
+        #printerSection > .sectionHeader { display:flex;align-items:center;justify-content:space-between;gap:12px; }
+        .setupLink { min-height:32px;padding:4px 0;border:0;background:transparent;color:var(--action-hover);font-size:13px;white-space:nowrap; }
+        .setupLink:hover:not(:disabled) { border:0;background:transparent;color:var(--action-hover);text-decoration:underline; }
+        .appShell.setupMode { display:block; }
+        .setupMode .sidebar,.setupMode #ordersSection,.setupMode #printHistoryDescription,
+        .setupMode .contentStack > :not(#printerSection),.setupMode #printerSection > .sectionHeader,
+        .setupMode #addPrinterRow,.setupMode #primaryCopiesMount { display:none; }
+        .setupMode .appMain { display:flex;flex-direction:column;justify-content:center;min-height:100vh;width:min(520px,100%);padding:28px 24px 40px; }
+        .setupMode .setupHeader { display:block;margin-bottom:20px; }
+        .setupLogo { width:104px;height:auto;display:block;margin-bottom:18px; }
+        .setupHeader h1 { font-size:24px;line-height:32px;font-weight:600;margin:0; }
+        .setupHeader p { font-size:14px;line-height:21px;color:var(--muted);margin:5px 0 0; }
+        .setupMode .contentStack { display:block; }
+        .setupMode #printerSection .card { padding:20px; }
+        .setupMode .connectionHelp { font-size:12px;line-height:18px; }
+        .setupMode .printerActions { margin-top:16px; }
+        .setupMode .printerActions button { flex:1; }
+        .setupMode #printerBluetoothHelp .buttonRow button:last-child { display:none; }
+        .setupMode #printerBluetoothHelp { padding:10px 12px;background:var(--surface-muted);border-radius:8px; }
+        .setupMode #printerBluetoothHelp .connectionHelp { margin:0; }
+        .setupMode #printerTestButton:disabled { display:none; }
+        .setupMode #printerTestButton[aria-busy="true"] { display:inline-flex; }
+        .setupMode:has(#printerTestButton:disabled:not([aria-busy="true"])) #setupScanButton { background:var(--action);color:white;border-color:var(--action); }
+        .setupMode:has(#printerTestButton:disabled:not([aria-busy="true"])) #setupScanButton:hover { background:var(--action-hover);border-color:var(--action-hover); }
+        .setupMode .setupFeedback:not(.hidden) { display:block;margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:8px;background:#f7f8fa; }
+        .setupMode .setupFeedback[data-kind="error"] { border-color:#fecaca;background:#fef2f2; }
+        .setupFeedback p { margin:0;font-size:13px;line-height:20px; }
+        .setupFeedback[data-kind="error"] p { color:#b91c1c; }
+        .setupConfirmation { display:flex;justify-content:flex-end;gap:8px;margin-top:10px; }
+        .setupMode .setupFooter { display:flex;justify-content:center;margin-top:14px; }
+        .setupMode .setupFooter .setupLink { color:var(--muted); }
+        @media(max-height:680px){.setupMode .appMain{justify-content:flex-start;padding-top:24px;}}
+
+            .guidedPrinterHelp,.setupMode .normalPrinterHelp { display:none; }
+        .setupMode .guidedPrinterHelp { display:inline; }
+        .setupMode #printerSection .field:has(> .panelDropdown #PRINTER_RENDER_MODE:disabled) { display:none; }
+        .setupMode #windowsPrintHint button { background:white;color:var(--text);border-color:var(--border);font-weight:500; }
+        .setupMode #windowsPrintHint button:hover { background:var(--surface-muted); }
+        .setupMode:has(#setupConfirmation:not(.hidden)) #windowsPrintHint { display:none; }
+        .setupMode:has(#setupConfirmation:not(.hidden)) #printerTestButton { background:white;color:var(--text);border-color:var(--border);font-weight:500; }
+        .setupMode:has(#setupConfirmation:not(.hidden)) #printerTestButton:hover { background:var(--surface-muted); }
+        .setupMode #printerSection .printerAdvanced { margin-top:12px; }
     </style>
 </head>
 
@@ -1171,6 +1215,11 @@
     </aside>
 
     <main class="appMain">
+        <div id="setupHeader" class="setupHeader hidden">
+            <img src="CombinationMarkLogo_Brand.png" alt="iMenu" class="setupLogo" />
+            <h1>Conecte sua impressora</h1>
+            <p>Selecione sua impressora e faça um teste para começar.</p>
+        </div>
         <section id="ordersSection" class="pageHero">
             <div class="sectionHeading"><span class="sectionIcon"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 9h6M9 13h6M9 17h4"/></svg></span><h1>Pedidos recentes</h1></div>
             <div id="printerStatus" class="statusBox inactive">
@@ -1201,6 +1250,7 @@
                         <div class="sectionHeading"><span class="sectionIcon"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6zM18 12h.01"/></svg></span><h2 id="printerTitle" class="cardTitle">Impressoras</h2></div>
                         <p id="printerDescription" class="cardDescription">Configure as impressoras conectadas a este computador.</p>
                     </div>
+                    <button id="openSetupButton" class="setupLink" type="button" onclick="openPrinterSetup(true)">Configuração guiada</button>
                 </div><div class="card">
                 <div class="field printerPrimaryField">
                     <label for="PRINTER_DEVICE">Sua impressora</label>
@@ -1212,7 +1262,7 @@
                         <button type="button" onclick="tryWindowsDriver()">Modo de Impressão: Driver do Windows</button>
                     </div>
                     <div id="printerBluetoothHelp" class="hidden printerHelpPanel">
-                        <p class="connectionHelp">Se a impressora usa Bluetooth, confira o pareamento nas configurações do Windows. Se usa USB, verifique o cabo. Depois procure novamente. Não é necessário reinstalar o iMenu.</p>
+                        <p class="connectionHelp"><span class="normalPrinterHelp">Se a impressora usa Bluetooth, confira o pareamento nas configurações do Windows. Se usa USB, verifique o cabo. Depois procure novamente. Não é necessário reinstalar o iMenu.</span><span class="guidedPrinterHelp">Bluetooth: confira o pareamento no Windows. USB: verifique o cabo.</span></p>
                         <div class="buttonRow">
                             <button class="soft" type="button" onclick="openBluetoothSettings()">Abrir Bluetooth do Windows</button>
                             <button class="soft" type="button" onclick="detectPrinters()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 2M4 17l2 2a8 8 0 0 0 13-3"/></svg>Verificar novamente</button>
@@ -1244,11 +1294,18 @@
                     </div>
                 </div>
                 <div class="buttonRow printerActions">
-                    <button class="soft" type="button" onclick="detectPrinters()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Procurar novamente</button>
+                    <button id="setupScanButton" class="soft" type="button" onclick="detectPrinters()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Procurar novamente</button>
                     <button type="button" id="printerTestButton" onclick="testPrinter()"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6zM18 12h.01"/></svg>Testar impressão</button>
                 </div>
 
 
+                <div id="setupFeedback" class="setupFeedback hidden" role="status">
+                    <p id="setupFeedbackText"></p>
+                    <div id="setupConfirmation" class="setupConfirmation hidden">
+                        <button type="button" class="soft" onclick="rejectSetupTest()">Não</button>
+                        <button type="button" onclick="finishPrinterSetup()">Sim, concluir</button>
+                    </div>
+                </div>
                 <div class="printerAdvanced">
                     <button id="advancedPrinterToggle" class="printerAdvancedToggle" type="button" aria-expanded="false" aria-controls="advancedPrinterFields" onclick="toggleAdvancedPrinterSettings()">
                         Configuração avançada
@@ -1452,6 +1509,9 @@
             </div>
             </section>
         </div>
+        <div id="setupFooter" class="setupFooter hidden">
+            <button id="skipSetupButton" class="setupLink" type="button" onclick="finishPrinterSetup()">Configurar depois</button>
+        </div>
     </main>
 
     <button
@@ -1498,6 +1558,10 @@
     const printerUi = { primary: { devices: [], scan: null, revision: 0 }, secondary: { devices: [], scan: null, revision: 0 } }
     let configSaveChain = Promise.resolve()
     let printerConnectionIssue = ''
+    let onboardingPending = false
+    let setupTesting = false
+    let setupFinishing = false
+    let setupGeneration = 0
 
     function extractPrinterRoute(config) {
         return Object.fromEntries([...fields.filter(key => key !== 'PRINT_TWO_COPIES'), 'PRINTER_BAUD_RATE']
@@ -1578,6 +1642,78 @@
 
     window.getViaPrinterConfig = via => getFormConfig(viaPrinters[via - 1] || 'primary')
 
+    function setupIsOpen() {
+        return document.getElementById('appScreen').classList.contains('setupMode')
+    }
+
+    function setupFeedback(message = '', kind = '', confirm = false) {
+        const feedback = document.getElementById('setupFeedback')
+        feedback.classList.toggle('hidden', !message)
+        feedback.dataset.kind = kind
+        document.getElementById('setupFeedbackText').textContent = message
+        document.getElementById('setupConfirmation').classList.toggle('hidden', !confirm)
+    }
+
+    function resetSetupTest() {
+        if (!setupIsOpen()) return
+        setupGeneration++
+        setupFeedback()
+    }
+
+    function openPrinterSetup(manual = false) {
+        if (setupIsOpen()) return
+        document.getElementById('appScreen').classList.add('setupMode')
+        document.getElementById('setupHeader').classList.remove('hidden')
+        document.getElementById('setupFooter').classList.remove('hidden')
+        resetSetupTest()
+        window.scrollTo(0, 0)
+        if (manual) void detectPrinters()
+    }
+
+    function closePrinterSetup() {
+        setupGeneration++
+        document.getElementById('appScreen').classList.remove('setupMode')
+        document.getElementById('setupHeader').classList.add('hidden')
+        document.getElementById('setupFooter').classList.add('hidden')
+        setupFeedback()
+    }
+
+    async function finishPrinterSetup() {
+        if (!setupIsOpen() || setupFinishing || setupTesting) return
+        const wasConfirming = !document.getElementById('setupConfirmation').classList.contains('hidden')
+        setupFinishing = true
+        const skip = document.getElementById('skipSetupButton')
+        skip.disabled = true
+        try {
+            await window.api.finishOnboarding()
+            onboardingPending = false
+            closePrinterSetup()
+            window.scrollTo(0, 0)
+        } catch {
+            setupFeedback('Não foi possível salvar a conclusão. Tente novamente.', 'error', wasConfirming)
+        } finally {
+            setupFinishing = false
+            skip.disabled = false
+        }
+    }
+
+    function setupNextStep(routeId = 'primary') {
+        const mode = printerField('PRINTER_MODE', routeId).value
+        if (mode === 'usb') {
+            return printerField('PRINTER_RENDER_MODE', routeId).value === 'escpos'
+                ? 'Confira o cabo e o papel. Se o teste não sair corretamente, experimente o Driver do Windows.'
+                : 'Confira o cabo, a fila de impressão do Windows e o tamanho do papel.'
+        }
+        if (mode === 'bluetooth') return 'Confira se a impressora está ligada, pareada no Bluetooth do Windows e com papel. Depois teste novamente.'
+        return 'Confira se a impressora está ligada e na mesma rede, e verifique o IP e a porta na configuração avançada.'
+    }
+
+    function rejectSetupTest() {
+        setupFeedback(setupNextStep(), 'error')
+    }
+
+    document.getElementById('printerSection').addEventListener('change', resetSetupTest, true)
+
     function discoveryMessage(message, routeId = 'primary') {
         printerField('printerDiscoveryStatus', routeId).textContent = message
     }
@@ -1624,8 +1760,12 @@
         }
         updateModeVisibility(routeId)
         showPrinterBluetoothHelp(false, routeId)
-        await saveConfig()
-        discoveryMessage('Impressora selecionada: ' + printer.name + '. Clique em Testar impressão para confirmar.', routeId)
+        try {
+            await saveConfig()
+            discoveryMessage('Impressora selecionada: ' + printer.name + '. Clique em Testar impressão para confirmar.', routeId)
+        } catch (error) {
+            discoveryMessage('Não foi possível salvar a impressora. Tente novamente. ' + (error?.message || ''), routeId)
+        }
     }
 
     async function openBluetoothSettings(routeId = 'primary') {
@@ -1652,6 +1792,7 @@
     }
 
     function tryWindowsDriver(routeId = 'primary') {
+        if (routeId === 'primary') resetSetupTest()
         if (printerField('PRINTER_MODE', routeId).value !== 'usb') return
         printerField('PRINTER_RENDER_MODE', routeId).value = 'windows'
         changePrintMode(routeId)
@@ -2040,6 +2181,7 @@
     }
 
     function showLogin({ previousId = '', email = '', message = '' } = {}) {
+        closePrinterSetup()
         returnAccountId = previousId
         document.getElementById('cancelAccountLogin').classList.toggle('hidden', !previousId)
         document.getElementById('bootScreen').classList.add('hidden')
@@ -2086,6 +2228,7 @@
         renderAccountAvatar(document.getElementById('restaurantAvatar'), config.RESTAURANT_NAME, config.RESTAURANT_AVATAR_DATA || config.RESTAURANT_LOGO_URL)
         void renderAccounts().catch(() => {})
         updatePrinterStatus()
+        if (onboardingPending) openPrinterSetup()
         void loadPrintHistory()
     }
 
@@ -2190,6 +2333,7 @@
     async function detectPrinters(routeId = 'primary') {
         if (routeId === 'secondary' && !printerRoutes.secondary) return
         if (printerUi[routeId].scan) return
+        if (routeId === 'primary') resetSetupTest()
         const scan = {}
         printerUi[routeId].scan = scan
         const revision = printerUi[routeId].revision
@@ -2300,7 +2444,7 @@
             currentConfig = { ...currentConfig, ...printerConfig }
             updatePrinterStatus()
             for (const id of printerRoutes.secondary ? ['primary', 'secondary'] : ['primary']) {
-                printerField('printerTestButton', id).disabled = !isPrinterConfigured(id) ||
+                printerField('printerTestButton', id).disabled = (id === 'primary' && setupTesting) || !isPrinterConfigured(id) ||
                     printerUi[id].devices.some(item => item.id === printerField('PRINTER_DEVICE', id).value && !item.ready)
             }
             log('Configuração salva.')
@@ -2311,8 +2455,20 @@
 
 
     async function testPrinter(routeId = 'primary') {
+        const guided = routeId === 'primary' && setupIsOpen()
+        if (guided && setupTesting) return
         const restaurantId = currentConfig.RESTAURANT_ID
         const printerConfig = getFormConfig(routeId)
+        const button = printerField('printerTestButton', routeId)
+        if (guided) {
+            resetSetupTest()
+            setupTesting = true
+            button.disabled = true
+            button.setAttribute('aria-busy', 'true')
+            document.getElementById('skipSetupButton').disabled = true
+            setupFeedback('Enviando teste de impressão…')
+        }
+        const generation = setupGeneration
         try {
             await saveConfig()
             await window.api.testPrinter(printerConfig, restaurantId)
@@ -2321,11 +2477,21 @@
             updatePrinterStatus()
             discoveryMessage('Teste enviado. Confira se o papel saiu corretamente.', routeId)
             log('Teste enviado para impressora.')
+            if (guided && setupIsOpen() && generation === setupGeneration) {
+                setupFeedback('O papel saiu corretamente?', '', true)
+            }
         } catch (err) {
             if (currentConfig.RESTAURANT_ID !== restaurantId) return
             discoveryMessage(String(err?.message || err).replace(/^.*Error invoking remote method '[^']+': (?:Error: )?/, ''), routeId)
             log('Erro no teste de impressão: ' + (err?.message || String(err)))
+            if (guided && setupIsOpen() && generation === setupGeneration) setupFeedback(setupNextStep(routeId), 'error')
         } finally {
+            if (guided) {
+                setupTesting = false
+                button.removeAttribute('aria-busy')
+                button.disabled = !isPrinterConfigured(routeId) || printerUi[routeId].devices.some(item => item.id === printerField('PRINTER_DEVICE', routeId).value && !item.ready)
+                document.getElementById('skipSetupButton').disabled = false
+            }
             if (currentConfig.RESTAURANT_ID === restaurantId) printerField('windowsPrintHint', routeId).classList.toggle('hidden',
                 printerField('PRINTER_MODE', routeId).value !== 'usb' ||
                 printerField('PRINTER_RENDER_MODE', routeId).value !== 'escpos')
@@ -2434,7 +2600,8 @@
 
     async function init() {
         try {
-            const [config, updater] = await Promise.all([window.api.getConfig(), window.api.getUpdateStatus()])
+            const [config, updater, onboarding] = await Promise.all([window.api.getConfig(), window.api.getUpdateStatus(), window.api.getOnboardingStatus().catch(() => 'finished')])
+            onboardingPending = onboarding === 'pending'
             updateUpdateStatus(updater)
             await showConnectedAccount(config)
         } catch (err) {

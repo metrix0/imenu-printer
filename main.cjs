@@ -14,6 +14,7 @@ const iconv = require('iconv-lite')
 
 const baseDir = app.getPath('userData')
 const configPath = path.join(baseDir, 'config.json')
+const onboardingPath = path.join(baseDir, 'printer-onboarding.json')
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) app.quit()
 
@@ -760,6 +761,21 @@ function writeJson(filePath, value) {
     } finally {
         if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath)
     }
+}
+
+// Evaluate before connection initialization creates its cache. A prior installation
+// is never enrolled retroactively, even if no restaurant is currently connected.
+function getPrinterOnboardingState() {
+    if (fs.existsSync(onboardingPath)) {
+        try {
+            return JSON.parse(fs.readFileSync(onboardingPath, 'utf8')).state === 'pending' ? 'pending' : 'finished'
+        } catch { return 'finished' }
+    }
+    const state = [configPath, connectionConfigPath, authSessionPath].some(file => fs.existsSync(file))
+        ? 'finished' : 'pending'
+    try { writeJson(onboardingPath, { state }) }
+    catch { return 'finished' }
+    return state
 }
 
 function accountSessionPath(restaurantId) {
@@ -3353,6 +3369,7 @@ app.whenReady().then(async () => {
         }
     }
 
+    getPrinterOnboardingState()
     if (!await initializePrinterConnection()) {
         app.quit()
         return
@@ -3391,6 +3408,12 @@ app.on('will-quit', () => {
         tray.destroy()
         tray = null
     }
+})
+
+ipcMain.handle('onboarding:status', () => getPrinterOnboardingState())
+ipcMain.handle('onboarding:finish', () => {
+    writeJson(onboardingPath, { state: 'finished' })
+    return { ok: true }
 })
 
 ipcMain.handle('config:get', () => {

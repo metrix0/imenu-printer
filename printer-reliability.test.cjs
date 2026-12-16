@@ -1314,3 +1314,30 @@ test('per-via ESC/POS paper width and footer preserve legacy behavior', async t 
     const hidden = await context.buildReceipt(null,'o1',{...config,RECEIPT_SHOW_FOOTER:false},1,portableOrder)
     assert.ok(!decodePortableReceipt(hidden).lines.some(line=>line.text.includes('Legacy footer')))
 })
+
+
+test('printer onboarding is installation-scoped and survives login, restart and skip', t => {
+    const { handlers, dir } = main(t)
+    assert.equal(handlers['onboarding:status'](), 'pending')
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ accounts: { first: { config: {} } } }))
+    fs.writeFileSync(path.join(dir, 'connection-config.json'), '{}')
+    assert.equal(handlers['onboarding:status'](), 'pending')
+    assert.equal(handlers['onboarding:finish']().ok, true)
+    fs.unlinkSync(path.join(dir, 'config.json'))
+    assert.equal(handlers['onboarding:status'](), 'finished')
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'printer-onboarding.json'))).state, 'finished')
+})
+test('existing installs never get the new setup automatically, even without an active account', t => {
+    for (const filename of ['config.json', 'connection-config.json', 'auth-session.json']) {
+        const { handlers, dir } = main(t)
+        fs.writeFileSync(path.join(dir, filename), '{}')
+        assert.equal(handlers['onboarding:status'](), 'finished')
+        fs.unlinkSync(path.join(dir, filename))
+        assert.equal(handlers['onboarding:status'](), 'finished')
+    }
+})
+test('invalid onboarding marker suppresses automatic setup', t => {
+    const { handlers, dir } = main(t)
+    fs.writeFileSync(path.join(dir, 'printer-onboarding.json'), 'invalid')
+    assert.equal(handlers['onboarding:status'](), 'finished')
+})
