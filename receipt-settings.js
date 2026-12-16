@@ -8,6 +8,7 @@
     const VIA_SUFFIXES = [
         'TITLE',
         'FOOTER_TEXT',
+        'SHOW_FOOTER',
         'SHOW_ORDER_NUMBER',
         'SHOW_ORDER_TIME',
         'SHOW_CUSTOMER_NAME',
@@ -31,6 +32,7 @@
     const DEFAULTS = {
         TITLE: 'COZINHA',
         FOOTER_TEXT: '',
+        SHOW_FOOTER: false,
         SHOW_ORDER_NUMBER: true,
         SHOW_ORDER_TIME: true,
         SHOW_CUSTOMER_NAME: true,
@@ -57,6 +59,9 @@
     let configRevision = 0
     let activeVia = 1
     let via2Customized = false
+    let paperWidths = { 1: DEFAULT_PAPER_WIDTH, 2: DEFAULT_PAPER_WIDTH }
+    let twoCopies = false
+    let hasSecondPaperWidth = false
     const logoPreviewByVia = { 1: null, 2: null }
 
     function configKey(via, suffix) {
@@ -80,12 +85,12 @@
         return allowed.includes(candidate) ? candidate : fallback
     }
 
-    function getPaperWidth() {
-        return normalizedChoice(
-            'RECEIPT_PAPER_WIDTH',
-            ['58', '80'],
-            DEFAULT_PAPER_WIDTH
-        )
+    function normalizePaperWidth(value) {
+        return String(value) === '80' ? '80' : DEFAULT_PAPER_WIDTH
+    }
+
+    function getPaperWidth(via = activeVia) {
+        return paperWidths[via]
     }
 
     function paperColumns() {
@@ -162,6 +167,7 @@
         return {
             TITLE: title,
             FOOTER_TEXT: value(fieldId(via, 'FOOTER_TEXT')).trim().slice(0, 120),
+            SHOW_FOOTER: checked(fieldId(via, 'SHOW_FOOTER')),
             SHOW_ORDER_NUMBER: checked(fieldId(via, 'SHOW_ORDER_NUMBER')),
             SHOW_ORDER_TIME: checked(fieldId(via, 'SHOW_ORDER_TIME')),
             SHOW_CUSTOMER_NAME: checked(fieldId(via, 'SHOW_CUSTOMER_NAME')),
@@ -210,7 +216,8 @@
 
     function getSettings() {
         const settings = {
-            RECEIPT_PAPER_WIDTH: getPaperWidth(),
+            RECEIPT_PAPER_WIDTH: getPaperWidth(1),
+            ...(twoCopies || hasSecondPaperWidth ? { RECEIPT_2_PAPER_WIDTH: getPaperWidth(2) } : {}),
         }
         const via1Settings = getViaSettings(1)
 
@@ -437,9 +444,9 @@
             line('Troco: R$4,00 (para R$50,00)', textClass)
         }
 
-        if (settings.FOOTER_TEXT || settings.SHOW_ORDER_TIME) {
+        if ((settings.SHOW_FOOTER && settings.FOOTER_TEXT) || settings.SHOW_ORDER_TIME) {
             gap()
-            if (settings.FOOTER_TEXT) {
+            if (settings.SHOW_FOOTER && settings.FOOTER_TEXT) {
                 line(settings.FOOTER_TEXT, `receiptPreviewCenter ${textClass}`)
             }
             if (settings.SHOW_ORDER_TIME) {
@@ -451,6 +458,12 @@
         }
 
         preview.innerHTML = chunks.join('')
+        // Fit the rendered monospaced columns to the available preview width.
+        const requiredColumns = Math.max(selectedPaperColumns, ...Array.from(preview.querySelectorAll('.receiptPreviewLine')).flatMap(line => {
+            const scale = line.classList.contains('receiptPreviewSizeExtra') ? 1.48 : line.classList.contains('receiptPreviewSizeLarge') ? 1.22 : 1
+            return line.textContent.split('\n').map(text => text.length * scale)
+        }))
+        preview.style.setProperty('--receipt-preview-fit', String(requiredColumns * .61))
     }
 
     async function saveSettings() {
@@ -467,16 +480,31 @@
         }, SAVE_DELAY_MS)
     }
 
-    function toggle(via, suffix, title) {
+    function toggle(via, suffix, title, content = '') {
         const id = fieldId(via, suffix)
         return `
-            <label class="checkboxOption" for="${id}">
-                <input id="${id}" type="checkbox" />
-                <span class="checkboxOptionText">
-                    <span class="checkboxOptionTitle">${title}</span>
-                </span>
-            </label>
+            <div class="receiptOption">
+                <label class="receiptOptionLabel" for="${id}">
+                    <span>${title}</span>
+                    <input id="${id}" type="checkbox" role="switch" class="receiptSwitch" />
+                </label>
+                ${content ? `<div id="${id}_CONTENT" class="receiptOptionContent" aria-hidden="true" inert><div class="receiptOptionInner"><div class="receiptOptionField">${content}</div></div></div>` : ''}
+            </div>
         `
+    }
+
+    function syncOption(via, suffix) {
+        const id = fieldId(via, suffix)
+        const content = document.getElementById(id + '_CONTENT')
+        if (!content) return
+        const enabled = checked(id)
+        content.classList.toggle('isOpen', enabled)
+        content.setAttribute('aria-hidden', String(!enabled))
+        content.inert = !enabled
+    }
+
+    function syncOptions(via) {
+        for (const suffix of VIA_SUFFIXES) syncOption(via, suffix)
     }
 
     function selectField(via, suffix, label, options) {
@@ -524,66 +552,53 @@
     }
 
     function viaPanel(via) {
+        const sizes = [
+            { value: 'normal', label: 'Normal' },
+            { value: 'large', label: 'Grande' },
+            { value: 'extra', label: 'Extra grande' },
+        ]
         return `
             <div id="receiptViaPanel${via}" class="${via === 1 ? '' : 'hidden'}">
-                <div class="receiptFieldsGrid">
-                    <div class="field" style="margin-top:0">
-                        <label for="${fieldId(via, 'TITLE')}">Título da Via ${via}</label>
-                        <input id="${fieldId(via, 'TITLE')}" maxlength="24" placeholder="Ex.: Cozinha" />
-                    </div>
-                    <div class="field" style="margin-top:0">
-                        <label for="${fieldId(via, 'FOOTER_TEXT')}">Texto no final</label>
-                        <input id="${fieldId(via, 'FOOTER_TEXT')}" maxlength="120" placeholder="Ex.: Obrigado!" />
-                    </div>
+                <div class="field" style="margin-top:0">
+                    <label for="${fieldId(via, 'TITLE')}">Título da Via ${via}</label>
+                    <input id="${fieldId(via, 'TITLE')}" maxlength="24" placeholder="Ex.: Cozinha" />
                 </div>
-
                 <div class="receiptFieldsGrid receiptAppearanceFields">
-                    ${selectField(via, 'TEXT_SIZE', 'Tamanho do texto', [
-                        { value: 'normal', label: 'Normal' },
-                        { value: 'large', label: 'Grande' },
-                    ])}
-                    ${selectField(via, 'ORDER_SIZE', 'Número do pedido', [
-                        { value: 'normal', label: 'Normal' },
-                        { value: 'large', label: 'Grande' },
-                        { value: 'extra', label: 'Extra grande' },
-                    ])}
-                    ${selectField(via, 'ITEM_SIZE', 'Itens', [
-                        { value: 'normal', label: 'Normal' },
-                        { value: 'large', label: 'Grande' },
-                    ])}
-                    ${selectField(via, 'TOTAL_SIZE', 'Total', [
-                        { value: 'normal', label: 'Normal' },
-                        { value: 'large', label: 'Grande' },
-                        { value: 'extra', label: 'Extra grande' },
-                    ])}
+                    ${selectField(via, 'TEXT_SIZE', 'Tamanho do texto', sizes.slice(0,2))}
+                    ${selectField(via, 'ITEM_SIZE', 'Tamanho dos itens', sizes.slice(0,2))}
                     ${selectField(via, 'SPACING', 'Espaçamento', [
                         { value: 'compact', label: 'Compacto' },
                         { value: 'normal', label: 'Normal' },
                         { value: 'spacious', label: 'Espaçoso' },
                     ])}
                 </div>
-
-                <div class="receiptToggles">
-                    ${toggle(via, 'SHOW_ORDER_NUMBER', 'Número do pedido')}
-                    ${toggle(via, 'SHOW_ORDER_TIME', 'Horário do pedido')}
-                    ${toggle(via, 'SHOW_CUSTOMER_NAME', 'Nome do cliente')}
-                    ${toggle(via, 'SHOW_CUSTOMER_PHONE', 'Telefone')}
-                    ${toggle(via, 'SHOW_ADDRESS', 'Endereço')}
-                    ${toggle(via, 'SHOW_PAYMENT', 'Pagamento')}
-                    ${toggle(via, 'SHOW_ITEM_PRICES', 'Preços')}
-                    ${toggle(via, 'SHOW_SUBITEMS', 'Complementos')}
-                    ${toggle(via, 'SHOW_OBSERVATIONS', 'Observações')}
-                    ${toggle(via, 'SHOW_TOTALS', 'Totais')}
-                    ${toggle(via, 'SHOW_LOGO', 'Logo na comanda')}
+                <div class="receiptOptionGroup">
+                    <h3 class="receiptOptionHeading">Conteúdo da comanda</h3>
+                    <div class="receiptOptionList">
+                        ${toggle(via, 'SHOW_ORDER_NUMBER', 'Número do pedido', selectField(via, 'ORDER_SIZE', 'Tamanho', sizes))}
+                        ${toggle(via, 'SHOW_ORDER_TIME', 'Horário do pedido')}
+                        ${toggle(via, 'SHOW_CUSTOMER_NAME', 'Nome do cliente')}
+                        ${toggle(via, 'SHOW_CUSTOMER_PHONE', 'Telefone')}
+                        ${toggle(via, 'SHOW_ADDRESS', 'Endereço')}
+                        ${toggle(via, 'SHOW_PAYMENT', 'Pagamento')}
+                        ${toggle(via, 'SHOW_ITEM_PRICES', 'Preços')}
+                        ${toggle(via, 'SHOW_SUBITEMS', 'Complementos')}
+                        ${toggle(via, 'SHOW_OBSERVATIONS', 'Observações')}
+                        ${toggle(via, 'SHOW_TOTALS', 'Totais', selectField(via, 'TOTAL_SIZE', 'Tamanho', sizes))}
+                        ${toggle(via, 'SHOW_FOOTER', 'Texto no final', `<input id="${fieldId(via, 'FOOTER_TEXT')}" aria-label="Texto no final" maxlength="120" placeholder="Ex.: Obrigado!" />`)}
+                        ${toggle(via, 'SHOW_LOGO', 'Logo na comanda', logoControls(via))}
+                    </div>
                 </div>
-
-                ${logoControls(via)}
             </div>
         `
     }
 
     function resolvedConfigValue(config, via, suffix) {
         const key = configKey(via, suffix)
+        if (suffix === 'SHOW_FOOTER' && !Object.hasOwn(config, key)) {
+            if (via === 2 && !Object.hasOwn(config, configKey(2, 'FOOTER_TEXT')) && Object.hasOwn(config, configKey(1, suffix))) return config[configKey(1, suffix)]
+            return Boolean(String(resolvedConfigValue(config, via, 'FOOTER_TEXT') || '').trim())
+        }
 
         if (via === 2 && Object.prototype.hasOwnProperty.call(config, key)) {
             return config[key]
@@ -633,6 +648,7 @@
             const element = document.getElementById(fieldId(via, suffix))
             if (element) element.checked = resolvedConfigValue(config, via, suffix) !== false
         }
+        syncOptions(via)
     }
 
     function copyVia1ToVia2() {
@@ -653,12 +669,14 @@
 
         logoPreviewByVia[2] = logoPreviewByVia[1]
         updateLogoControls(2)
+        syncOptions(2)
         via2Customized = true
         scheduleSave()
     }
 
     function selectVia(via) {
         activeVia = via
+        document.getElementById('RECEIPT_PAPER_WIDTH').value = getPaperWidth(via)
 
         for (const candidate of [1, 2]) {
             document.getElementById(`receiptViaPanel${candidate}`)?.classList.toggle(
@@ -675,6 +693,9 @@
     }
 
     function setTwoCopies(enabled, initialize = true) {
+        if (enabled && !twoCopies && !hasSecondPaperWidth) paperWidths[2] = paperWidths[1]
+        twoCopies = enabled
+        if (enabled) hasSecondPaperWidth = true
         const tabs = document.getElementById('receiptViaTabs')
         if (tabs) tabs.classList.toggle('hidden', !enabled)
 
@@ -690,6 +711,7 @@
     async function resetSettings() {
         const resetConfig = {
             RECEIPT_PAPER_WIDTH: DEFAULT_PAPER_WIDTH,
+            RECEIPT_2_PAPER_WIDTH: DEFAULT_PAPER_WIDTH,
         }
 
         for (const via of [1, 2]) {
@@ -699,6 +721,10 @@
             }
         }
 
+        clearTimeout(saveTimer)
+        saveTimer = null
+        paperWidths = { 1: DEFAULT_PAPER_WIDTH, 2: DEFAULT_PAPER_WIDTH }
+        hasSecondPaperWidth = true
         const paperWidthField = document.getElementById('RECEIPT_PAPER_WIDTH')
         if (paperWidthField) paperWidthField.value = DEFAULT_PAPER_WIDTH
 
@@ -719,6 +745,11 @@
         mount.dataset.mounted = 'true'
 
         mount.innerHTML = `
+                    <div id="receiptViaTabs" class="receiptViaTabs hidden">
+                        <button id="receiptViaTab1" class="receiptViaTab active" type="button">Via 1</button>
+                        <button id="receiptViaTab2" class="receiptViaTab" type="button">Via 2</button>
+                    </div>
+
             <div class="receiptSettingsGrid">
                 <div>
                     <div id="receiptPaperPrinterRow" class="receiptFieldsGrid">
@@ -735,10 +766,6 @@
                         </div>
                     </div>
 
-                    <div id="receiptViaTabs" class="receiptViaTabs hidden">
-                        <button id="receiptViaTab1" class="receiptViaTab active" type="button">Via 1</button>
-                        <button id="receiptViaTab2" class="receiptViaTab" type="button">Via 2</button>
-                    </div>
 
                     ${viaPanel(1)}
                     ${viaPanel(2)}
@@ -766,7 +793,11 @@
 
         document.getElementById('RECEIPT_PAPER_WIDTH')?.addEventListener(
             'change',
-            scheduleSave
+            event => {
+                paperWidths[activeVia] = normalizePaperWidth(event.target.value)
+                if (activeVia === 2) hasSecondPaperWidth = true
+                scheduleSave()
+            }
         )
 
         for (const via of [1, 2]) {
@@ -784,6 +815,7 @@
                 document.getElementById(fieldId(via, suffix))?.addEventListener('change', () => {
                     if (via === 2) via2Customized = true
                     if (suffix === 'SHOW_LOGO') updateLogoControls(via)
+                    syncOption(via, suffix)
                     scheduleSave()
                 })
             }
@@ -820,8 +852,9 @@
             clearTimeout(saveTimer)
             saveTimer = null
             restaurantId = config.RESTAURANT_ID
-            document.getElementById('RECEIPT_PAPER_WIDTH').value =
-                String(config.RECEIPT_PAPER_WIDTH) === '80' ? '80' : DEFAULT_PAPER_WIDTH
+            paperWidths = { 1: normalizePaperWidth(config.RECEIPT_PAPER_WIDTH), 2: normalizePaperWidth(config.RECEIPT_2_PAPER_WIDTH ?? config.RECEIPT_PAPER_WIDTH) }
+            hasSecondPaperWidth = Object.hasOwn(config, 'RECEIPT_2_PAPER_WIDTH')
+            twoCopies = false
             via2Customized = VIA_SUFFIXES.some(suffix =>
                 Object.hasOwn(config, configKey(2, suffix))
             )

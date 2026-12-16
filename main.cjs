@@ -1536,6 +1536,9 @@ const PRINTER_ROUTE_FIELDS = [
 ]
 
 function viaPrinter(config, via) {
+    if (via === 2 && Object.hasOwn(config, 'RECEIPT_2_PAPER_WIDTH')) {
+        config = { ...config, RECEIPT_PAPER_WIDTH: normalizeReceiptPaperWidth(config.RECEIPT_2_PAPER_WIDTH) }
+    }
     if (config[`PRINTER_VIA_${via}`] === 'secondary' && config.PRINTER_SECONDARY) {
         const route = Object.fromEntries(PRINTER_ROUTE_FIELDS.map(key => [key, config.PRINTER_SECONDARY[key]]))
         return { ...config, ...route }
@@ -2503,7 +2506,7 @@ function renderPortableEscPosReceipt(text, config, via, columns) {
 }
 
 async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via = 1, receiptData = null,
-    portableEscPos = usesPortableEscPos(receiptConfig)) {
+    portableEscPos = usesPortableEscPos(viaPrinter(receiptConfig, via))) {
     const receiptSetting = (suffix, fallback) => {
         const primaryKey = `RECEIPT_${suffix}`
         const viaKey = `RECEIPT_2_${suffix}`
@@ -2530,9 +2533,11 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
         receiptSetting('TITLE', receiptConfig.RECEIPT_NAME_1 || 'COZINHA')
     ).trim().slice(0, 24)
     const receiptTitle = rawReceiptTitle
-    const receiptFooter = String(receiptSetting('FOOTER_TEXT', ''))
-        .trim()
-        .slice(0, 120)
+    const footerText = String(receiptSetting('FOOTER_TEXT', '')).trim().slice(0, 120)
+    const ownFooterText = via === 2 && Object.hasOwn(receiptConfig, 'RECEIPT_2_FOOTER_TEXT')
+    const footerEnabled = via === 2 && ownFooterText && !Object.hasOwn(receiptConfig, 'RECEIPT_2_SHOW_FOOTER')
+        ? Boolean(footerText) : receiptSetting('SHOW_FOOTER', Boolean(footerText)) !== false
+    const receiptFooter = footerEnabled ? footerText : ''
     const showOrderNumber = receiptSetting('SHOW_ORDER_NUMBER', true) !== false
     const showOrderTime = receiptSetting('SHOW_ORDER_TIME', true) !== false
     const showCustomerName = receiptSetting('SHOW_CUSTOMER_NAME', true) !== false
@@ -2544,7 +2549,7 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
     const showObservations = receiptSetting('SHOW_OBSERVATIONS', true) !== false
     const showTotals = receiptSetting('SHOW_TOTALS', true) !== false
     const paperWidth = normalizeReceiptPaperWidth(
-        receiptConfig.RECEIPT_PAPER_WIDTH
+        receiptSetting('PAPER_WIDTH', RECEIPT_DEFAULT_PAPER_WIDTH)
     )
     const portableColumns = portableEscPos ? receiptPaperColumns(paperWidth) : 0
     const paperColumns = isWindowsDriver(receiptConfig)

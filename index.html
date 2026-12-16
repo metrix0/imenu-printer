@@ -970,7 +970,7 @@
         .printHistoryStatus.failed,.statusBox.inactive { --badge-border:#fecaca;background:#fef2f2;color:#b91c1c; }
         .badgeCount { display:inline-flex;align-items:center;gap:2px;margin-left:2px; }
         .badgeCount .panelIcon { width:12px;height:12px;flex-basis:12px; }
-        .printerAdvanced { padding-top:10px;border-top:1px solid var(--border); }
+        .printerAdvanced { padding-top:0;border:0; }
         .printerAdvancedToggle { min-height:36px;padding:4px 0;border:0;background:transparent;font-size:14px;font-weight:500; }
         .printerAdvancedToggle:hover:not(:disabled) { border:0;background:transparent;color:var(--action-hover); }
         .printerAdvancedToggle svg { width:24px;height:24px;padding:3px;color:var(--muted);transition:transform 200ms; }
@@ -1013,7 +1013,57 @@
         .badgeCount { gap:3px;margin-left:3px; }
         .dropdownTrigger[aria-expanded="true"]:hover:not(:disabled) { border-color:var(--action); }
         @media(max-width:720px){#printHistoryDescription{margin-left:0}}
-</style>
+
+        /* Panel pagination and aligned section headings. */
+        .historyPagination { display:flex;align-items:center;justify-content:center;gap:4px;margin:0;padding:20px 0 0; }
+        .historyPages { display:inline-flex;align-items:center;gap:4px; }
+        .historyPagination button,.historyPagination button:has(> .panelIcon) { display:flex;width:36px;height:36px;min-height:36px;align-items:center;justify-content:center;padding:0;border:1px solid var(--border);border-radius:8px;background:white;color:var(--text);font-size:13px;line-height:1; }
+        .historyPagination button:hover:not(:disabled) { background:var(--surface-muted);border-color:var(--border); }
+        .historyPagination button[aria-current="page"],.historyPagination button[aria-current="page"]:hover { background:var(--action-soft);color:var(--action-hover);border-color:#f6c9b6; }
+        .historyPagination button:disabled { opacity:.4; }
+        .historyEllipsis { color:#9ca3af;padding:0 4px; }
+        .sectionHeading { gap:10px;align-items:center; }
+        .sectionIcon { flex:0 0 32px;width:32px;height:32px;display:flex;align-items:center;justify-content:center; }
+        .sectionIcon .panelIcon,.sidebarNav .panelIcon { display:block;flex:0 0 16px;width:16px;height:16px; }
+        .sectionHeader { margin-bottom:14px; }
+        .sectionHeader .cardDescription { margin-top:2px;line-height:20px; }
+        .sidebarNav button { min-height:40px;padding:8px 10px;line-height:20px; }
+        .printerAdvanced { margin-top:16px; }
+        .printerAdvancedToggle { padding:4px 0; }
+        .printerAdvancedToggle svg { width:24px;height:24px;padding:0; }
+        .receiptViaTabs { margin-bottom:16px; }
+        #receiptPaperPrinterRow { margin-bottom:16px; }
+        .receiptPaperWidthField { max-width:none;margin:0; }
+        .receiptSettingsGrid { grid-template-columns:minmax(0,1fr) minmax(250px,1fr);gap:18px; }
+        .receiptOptionGroup { margin-top:18px; }
+        .receiptOptionHeading { margin:0 0 8px;font-size:13px;font-weight:600;line-height:20px; }
+        .receiptOptionList { border:1px solid var(--border);border-radius:8px;overflow:hidden; }
+        .receiptOption { min-width:0;padding:10px 12px; }
+        .receiptOption + .receiptOption { border-top:1px solid var(--border); }
+        .receiptOptionLabel { display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;color:var(--text);font-size:13px;font-weight:400;line-height:22px;cursor:pointer; }
+        .receiptSwitch { position:relative;display:block;flex:0 0 38px;width:38px;min-height:22px;height:22px;margin:0;padding:0;appearance:none;border:0;border-radius:999px;background:#cbd0d6;cursor:pointer;transition:background 150ms; }
+        .receiptSwitch::before { content:"";display:block;position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:white;transition:transform 150ms; }
+        .receiptSwitch:checked,.receiptSwitch:checked:hover,.receiptSwitch:checked:focus { background:#22a867; }
+        .receiptSwitch:hover,.receiptSwitch:focus { background:#cbd0d6; }
+        .receiptSwitch:checked::before { transform:translateX(16px); }
+        .receiptOptionContent { display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 200ms ease-in-out,opacity 200ms ease-in-out; }
+        .receiptOptionContent.isOpen { grid-template-rows:1fr;opacity:1; }
+        .receiptOptionInner { min-height:0;min-width:0;overflow:hidden; }
+        .receiptOptionContent.isOpen .receiptOptionField { padding-top:10px; }
+        .receiptOptionField { min-width:0; }
+        .receiptOptionField .field { margin:0; }
+        .receiptOptionField .receiptLogoControls { border:0;background:transparent;padding:0;margin:0; }
+        .receiptPreviewWrap { padding:14px; }
+        .receiptPreviewLabel { text-align:center;font-size:12px;line-height:18px; }
+        @media(max-width:900px){.receiptSettingsGrid{grid-template-columns:1fr}.receiptPreviewWrap{position:static}}
+        @media(prefers-reduced-motion:reduce){.receiptOptionContent,.receiptSwitch,.receiptSwitch::before{transition:none}}
+
+            .receiptPreview { container-type:inline-size; }
+        .receiptPreviewText { font-size:min(11px,calc(100cqw / var(--receipt-preview-fit,20))); }
+        .printerCopies { flex-direction:row-reverse;justify-content:space-between; }
+        .printerCopies .checkboxOptionText { flex:1; }
+        .printerCopies input.receiptSwitch { width:38px;min-height:22px;height:22px;flex:0 0 38px; }
+    </style>
 </head>
 
 <body>
@@ -1137,15 +1187,12 @@
                 <div id="printHistoryList" class="printHistoryList">
                     <p class="printHistoryMessage">Carregando pedidos...</p>
                 </div>
-                <div id="printHistoryPagination" class="historyPagination hidden" aria-label="Paginação dos pedidos">
-                    <span id="historyResultCount"></span>
-                    <div class="historyPageControls">
-                        <button id="historyPrevious" type="button" onclick="changePrintHistoryPage(-1)">Anterior</button>
-                        <span id="historyPageLabel"></span>
-                        <button id="historyNext" type="button" onclick="changePrintHistoryPage(1)">Próxima</button>
-                    </div>
                 </div>
-            </div>
+                <nav id="printHistoryPagination" data-ui="pagination" class="historyPagination hidden" aria-label="Paginação">
+                    <button id="historyPrevious" type="button" aria-label="Página anterior" onclick="changePrintHistoryPage(-1)"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+                    <span id="historyPages" class="historyPages"></span>
+                    <button id="historyNext" type="button" aria-label="Próxima página" onclick="changePrintHistoryPage(1)"><svg class="panelIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+                </nav>
             </section>
 
             <section id="printerSection" class="sectionGroup">
@@ -1204,7 +1251,7 @@
 
                 <div class="printerAdvanced">
                     <button id="advancedPrinterToggle" class="printerAdvancedToggle" type="button" aria-expanded="false" aria-controls="advancedPrinterFields" onclick="toggleAdvancedPrinterSettings()">
-                        Configuração avançada (opcional)
+                        Configuração avançada
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <div id="advancedPrinterFields" class="printerAdvancedContent" aria-hidden="true" inert>
@@ -1259,7 +1306,7 @@
                 </div>
                 <div id="primaryCopiesMount">
                 <label class="checkboxOption printerCopies" for="PRINT_TWO_COPIES">
-                    <input id="PRINT_TWO_COPIES" type="checkbox" onchange="handleCopiesChange();" />
+                    <input id="PRINT_TWO_COPIES" type="checkbox" role="switch" class="receiptSwitch" onchange="handleCopiesChange();" />
                     <span class="checkboxOptionText">
                         <span class="checkboxOptionTitle">Imprimir 2 vias</span>
                         <span class="checkboxOptionDescription">Ative para configurar e imprimir a Via 1 e a Via 2 separadamente.</span>
@@ -1325,7 +1372,7 @@
 
                 <div class="printerAdvanced">
                     <button id="advancedPrinterToggle2" class="printerAdvancedToggle" type="button" aria-expanded="false" aria-controls="advancedPrinterFields2" onclick="toggleAdvancedPrinterSettings('secondary')">
-                        Configuração avançada (opcional)
+                        Configuração avançada
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <div id="advancedPrinterFields2" class="printerAdvancedContent" aria-hidden="true" inert>
@@ -1751,9 +1798,25 @@
         }
         const start = (historyPage - 1) * HISTORY_PAGE_SIZE
         const pageRows = historyRows.slice(start, start + HISTORY_PAGE_SIZE)
-        document.getElementById('historyResultCount').textContent =
-            `${start + 1}–${start + pageRows.length} de ${historyRows.length} pedidos`
-        document.getElementById('historyPageLabel').textContent = `Página ${historyPage} de ${pageCount}`
+        const pageButtons = document.getElementById('historyPages')
+        pageButtons.replaceChildren()
+        const pages = [...new Set([1, historyPage - 1, historyPage, historyPage + 1, pageCount])]
+            .filter(value => value >= 1 && value <= pageCount).sort((a,b) => a-b)
+        for (const [index, value] of pages.entries()) {
+            if (index > 0 && value - pages[index - 1] > 1) {
+                const ellipsis = document.createElement('span')
+                ellipsis.className = 'historyEllipsis'
+                ellipsis.textContent = '…'
+                pageButtons.append(ellipsis)
+            }
+            const button = document.createElement('button')
+            button.type = 'button'
+            button.textContent = String(value)
+            button.setAttribute('aria-label', 'Página ' + value)
+            if (value === historyPage) button.setAttribute('aria-current', 'page')
+            button.onclick = () => changePrintHistoryPage(value - historyPage)
+            pageButtons.append(button)
+        }
         document.getElementById('historyPrevious').disabled = historyPage === 1
         document.getElementById('historyNext').disabled = historyPage === pageCount
 

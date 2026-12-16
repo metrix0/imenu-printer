@@ -1293,3 +1293,24 @@ test('copy history counts actual outputs, preserves partial failures and replace
     assert.equal(result.history[0].copy_counts.failed, 1)
     assert.equal(result.history[1].copy_counts, undefined)
 })
+
+
+test('per-via ESC/POS paper width and footer preserve legacy behavior', async t => {
+    const { context } = main(t)
+    context.printerApi = async () => portableOrder
+    const config = { PRINTER_MODE:'usb', PRINTER_NAME:'Lintian LT8350', PRINTER_RENDER_MODE:'escpos', PRINT_TWO_COPIES:true,
+        RECEIPT_PAPER_WIDTH:'58', RECEIPT_2_PAPER_WIDTH:'80', RECEIPT_FOOTER_TEXT:'Legacy footer', RECEIPT_2_FOOTER_TEXT:'Second footer', RECEIPT_2_SHOW_FOOTER:false }
+    const [first,second] = await context.buildConfiguredReceipts(null,'o1',config)
+    assert.ok(Buffer.isBuffer(first))
+    assert.equal(typeof second,'string')
+    assert.ok(decodePortableReceipt(first).lines.some(line=>line.text.includes('Legacy footer')))
+    assert.ok(!second.includes('Second footer'))
+    assert.equal(context.viaPrinter(config,1).RECEIPT_PAPER_WIDTH,'58')
+    assert.equal(context.viaPrinter(config,2).RECEIPT_PAPER_WIDTH,'80')
+    const legacy = {...config}; delete legacy.RECEIPT_2_PAPER_WIDTH; delete legacy.RECEIPT_2_SHOW_FOOTER
+    const copies = await context.buildConfiguredReceipts(null,'o1',legacy)
+    assert.ok(Buffer.isBuffer(copies[1]))
+    assert.ok(decodePortableReceipt(copies[1]).lines.some(line=>line.text.includes('Second footer')))
+    const hidden = await context.buildReceipt(null,'o1',{...config,RECEIPT_SHOW_FOOTER:false},1,portableOrder)
+    assert.ok(!decodePortableReceipt(hidden).lines.some(line=>line.text.includes('Legacy footer')))
+})
