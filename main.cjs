@@ -11,6 +11,7 @@ const { createHash, randomUUID } = require('crypto')
 const { createClient } = require('@supabase/supabase-js')
 const { SerialPort } = require('serialport')
 const iconv = require('iconv-lite')
+const receiptSectionOrder = require('./receipt-order.js')
 
 const baseDir = app.getPath('userData')
 const configPath = path.join(baseDir, 'config.json')
@@ -2647,6 +2648,9 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
         text += sectionGap
     }
 
+    const heading = text
+    const sections = {}
+    text = ''
     if (showOrderNumber) {
         text += ESC.alignCenter
         text += ESC.boldOn + receiptTextSizeCommand(orderSize)
@@ -2666,8 +2670,9 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
         text += sectionGap
     }
 
-    text += receiptTextSizeCommand(textSize)
-
+    // Scheduling and fulfillment details stay with the order, even if its number is hidden.
+    sections.ORDER_NUMBER = text
+    text = ''
     if (tableOrder) {
         text += 'Tipo: Mesa\n'
         text += `Mesa: ${order.table_name_snapshot || 'Mesa'}\n`
@@ -2675,6 +2680,8 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
         text += 'Tipo: Retirada\n'
     }
 
+    const orderType = text
+    text = ''
     if (showCustomerName && order.customer_name) {
         text += ESC.normalSize
         text += ESC.boldOn + ESC.doubleHeight
@@ -2683,16 +2690,13 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
         text += receiptTextSizeCommand(textSize)
     }
 
-    if (showCustomerPhone && !tableOrder && order.customer_phone) {
-        text += `${order.customer_phone}\n`
-    }
+    sections.CUSTOMER_NAME = text
+    sections.CUSTOMER_PHONE = showCustomerPhone && !tableOrder && order.customer_phone
+        ? `${order.customer_phone}\n` : ''
+    sections.ADDRESS = showAddress && !tableOrder && !pickup && order.customer_address
+        ? `${order.customer_address}\n` : ''
 
-    if (showAddress && !tableOrder && !pickup && order.customer_address) {
-        text += `${order.customer_address}\n`
-    }
-
-    text += ESC.normalSize
-    text += sectionGap
+    text = sectionGap
     text += `${separator}\n`
     text += sectionGap
 
@@ -2744,6 +2748,8 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
     text += `${separator}\n`
     text += sectionGap
 
+    sections.ITEMS = text
+    text = ''
     if (showTotals) {
         text += receiptTextSizeCommand(textSize)
         text += receiptRow(
@@ -2789,6 +2795,8 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
         text += ESC.normalSize + ESC.boldOff
     }
 
+    sections.TOTALS = text
+    text = ''
     if (showPayment && !tableOrder && order.payment_method) {
         text += receiptTextSizeCommand(textSize)
         text += receiptRow(
@@ -2804,20 +2812,32 @@ async function buildReceipt(supabase, orderId, receiptConfig = readConfig(), via
         text += ESC.normalSize
     }
 
-    if (receiptFooter || (showOrderTime && orderDateTime)) {
-        text += sectionGap || '\n'
-        text += ESC.alignCenter
-        text += receiptTextSizeCommand(textSize)
+    sections.PAYMENT = text
+    sections.FOOTER = receiptFooter ? `${receiptFooter}\n` : ''
+    sections.ORDER_TIME = showOrderTime && orderDateTime ? `${orderDateTime}\n` : ''
 
-        if (receiptFooter) {
-            text += `${receiptFooter}\n`
+    // Keep adjacent lines in the same style, restoring printer state at each boundary.
+    const orderKeys = receiptSectionOrder(receiptSetting('SECTION_ORDER'))
+    const customer = key => ['CUSTOMER_NAME', 'CUSTOMER_PHONE', 'ADDRESS'].includes(key)
+    const centered = key => key === 'FOOTER' || key === 'ORDER_TIME'
+    text = heading
+    for (let i = 0; i < orderKeys.length; i++) {
+        const key = orderKeys[i]
+        if (key === 'ORDER_NUMBER' || customer(key)) {
+            if (key === 'ORDER_NUMBER') text += sections.ORDER_NUMBER
+            text += receiptTextSizeCommand(textSize)
+            text += key === 'ORDER_NUMBER' ? orderType : sections[key]
+            while (customer(orderKeys[i + 1])) text += sections[orderKeys[++i]]
+            text += ESC.normalSize
+        } else if (centered(key)) {
+            let lines = sections[key]
+            if (centered(orderKeys[i + 1])) lines += sections[orderKeys[++i]]
+            if (!lines) continue
+            text += (sectionGap || '\n') + ESC.alignCenter + receiptTextSizeCommand(textSize)
+            text += lines + ESC.normalSize + ESC.alignLeft
+        } else {
+            text += sections[key]
         }
-
-        if (showOrderTime && orderDateTime) {
-            text += `${orderDateTime}\n`
-        }
-
-        text += ESC.normalSize + ESC.alignLeft
     }
 
     if (isWindowsDriver(receiptConfig)) return renderWindowsReceipt(text, receiptConfig, via)

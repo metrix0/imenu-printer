@@ -1035,16 +1035,23 @@
         #receiptPaperPrinterRow { margin-bottom:16px; }
         .receiptPaperWidthField { max-width:none;margin:0; }
         .receiptSettingsGrid { grid-template-columns:minmax(0,1fr) minmax(250px,1fr);gap:18px; }
-        .receiptOptionGroup { margin-top:18px;container-type:inline-size; }
+        .receiptOptionGroup { margin-top:18px; }
         .receiptOptionHeading { margin:0 0 8px;font-size:13px;font-weight:600;line-height:20px; }
-        .receiptOptionList { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch; }
+        .receiptOptionList { display:grid;gap:6px; }
+        .receiptOptionList .receiptOption { position:relative;padding:6px 10px 6px 36px; }
+        .receiptGrip { position:absolute;top:4px;left:3px;min-height:30px;width:28px;border:0;background:transparent;padding:0;color:var(--muted-2);touch-action:none;cursor:grab; }
+        .receiptGrip:hover:not(:disabled) { background:var(--surface-muted);color:var(--text); }
+        .receiptGrip:active { cursor:grabbing; }
+        .receiptOption.dragging { background:var(--action-soft);border-color:var(--action); }
+        .receiptOption.dropBefore::before,.receiptOption.dropAfter::after { content:"";position:absolute;left:0;right:0;height:2px;background:var(--action);border-radius:2px; }
+        .receiptOption.dropBefore::before { top:-5px; }
+        .receiptOption.dropAfter::after { bottom:-5px; }
+        .receiptItemOptions { display:flex;flex-wrap:wrap;gap:8px 14px;padding:6px 0 4px; }
         .receiptOption { min-width:0;padding:9px 10px;border:1px solid var(--border);border-radius:8px; }
         .receiptOptionRow { display:flex;align-items:center;justify-content:space-between;gap:5px 8px;min-height:26px;flex-wrap:wrap; }
         .receiptOptionLabel { display:flex;align-items:center;gap:7px;margin:0;min-width:0;color:var(--text);font-size:13px;font-weight:400;line-height:18px;cursor:pointer; }
         .receiptCheck { width:16px;min-width:16px;height:16px;min-height:16px;flex:0 0 16px;padding:0;margin:0;accent-color:var(--action);cursor:pointer; }
-        .receiptOption:has(.receiptLogoControls) { grid-column:1/-1; }
-        @container (max-width:480px) { .receiptOption:has([data-size-field$="_ORDER_SIZE"]) { grid-column:1/-1; } }
-        @container (max-width:320px) { .receiptOption:has([data-size-field$="_TOTAL_SIZE"]) { grid-column:1/-1; } }
+        .receiptOption:has(.receiptLogoControls) { margin-top:8px; }
         .receiptSizeControl { display:inline-flex;align-items:center;gap:2px;flex:none; }
         .receiptSizeButton { width:23px;height:25px;min-height:25px;display:inline-flex;align-items:center;justify-content:center;padding:0;background:transparent;border:1px solid transparent;color:var(--muted);border-radius:5px;font-weight:500;line-height:1; }
         .receiptSizeButton:hover:not(:disabled) { background:var(--surface-muted);border-color:transparent;color:var(--text); }
@@ -2665,6 +2672,7 @@
 
     init()
 </script>
+<script src="receipt-order.js"></script>
 <script src="receipt-settings.js"></script>
 <script>
 (() => {

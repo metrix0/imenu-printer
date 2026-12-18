@@ -6,6 +6,7 @@
         '80': 48,
     }
     const VIA_SUFFIXES = [
+        'SECTION_ORDER',
         'TITLE',
         'FOOTER_TEXT',
         'SHOW_FOOTER',
@@ -30,6 +31,7 @@
         'LOGO_SIZE',
     ]
     const DEFAULTS = {
+        SECTION_ORDER: receiptSectionOrder(),
         TITLE: 'COZINHA',
         FOOTER_TEXT: '',
         SHOW_FOOTER: false,
@@ -165,6 +167,7 @@
         const title = value(fieldId(via, 'TITLE')).trim().slice(0, 24)
 
         return {
+            SECTION_ORDER: Array.from(sectionList(via).children, row => row.dataset.section),
             TITLE: title,
             FOOTER_TEXT: value(fieldId(via, 'FOOTER_TEXT')).trim().slice(0, 120),
             SHOW_FOOTER: checked(fieldId(via, 'SHOW_FOOTER')),
@@ -342,19 +345,25 @@
             gap()
         }
 
+        const heading = chunks.splice(0)
+        const sections = {}
         if (settings.SHOW_ORDER_NUMBER) {
             line('PEDIDO #42', `receiptPreviewBold receiptPreviewCenter ${orderClass}`)
         }
+        sections.ORDER_NUMBER = chunks.splice(0)
 
         if (settings.SHOW_CUSTOMER_NAME) {
             line('Maria', 'receiptPreviewBold receiptPreviewSizeLarge')
         }
+        sections.CUSTOMER_NAME = chunks.splice(0)
         if (settings.SHOW_CUSTOMER_PHONE) {
             line('(11) 99999-9999', textClass)
         }
+        sections.CUSTOMER_PHONE = chunks.splice(0)
         if (settings.SHOW_ADDRESS) {
             line('Rua Exemplo, 123 - Centro', textClass)
         }
+        sections.ADDRESS = chunks.splice(0)
 
         gap()
         separatorLine()
@@ -391,6 +400,7 @@
         separatorLine()
         gap()
 
+        sections.ITEMS = chunks.splice(0)
         if (settings.SHOW_TOTALS) {
             line(
                 receiptRow(
@@ -432,6 +442,7 @@
             )
         }
 
+        sections.TOTALS = chunks.splice(0)
         if (settings.SHOW_PAYMENT) {
             line(
                 receiptRow(
@@ -444,17 +455,24 @@
             line('Troco: R$4,00 (para R$50,00)', textClass)
         }
 
-        if ((settings.SHOW_FOOTER && settings.FOOTER_TEXT) || settings.SHOW_ORDER_TIME) {
-            gap()
-            if (settings.SHOW_FOOTER && settings.FOOTER_TEXT) {
-                line(settings.FOOTER_TEXT, `receiptPreviewCenter ${textClass}`)
-            }
-            if (settings.SHOW_ORDER_TIME) {
-                line(
-                    '26/09/2026 às 12:30',
-                    `receiptPreviewCenter ${textClass}`
-                )
-            }
+        sections.PAYMENT = chunks.splice(0)
+        if (settings.SHOW_FOOTER && settings.FOOTER_TEXT) {
+            line(settings.FOOTER_TEXT, `receiptPreviewCenter ${textClass}`)
+        }
+        sections.FOOTER = chunks.splice(0)
+        if (settings.SHOW_ORDER_TIME) {
+            line('26/09/2026 às 12:30', `receiptPreviewCenter ${textClass}`)
+        }
+        sections.ORDER_TIME = chunks.splice(0)
+
+        chunks.push(...heading)
+        let previousCentered = false
+        for (const key of settings.SECTION_ORDER) {
+            if (!sections[key].length) continue
+            const centered = key === 'FOOTER' || key === 'ORDER_TIME'
+            if (centered && !previousCentered) gap()
+            chunks.push(...sections[key])
+            previousCentered = centered
         }
 
         preview.innerHTML = chunks.join('')
@@ -480,15 +498,123 @@
         }, SAVE_DELAY_MS)
     }
 
+    function sectionList(via) {
+        return document.getElementById(fieldId(via, 'SECTION_ORDER'))
+    }
+
+    function setSectionOrder(via, order) {
+        const list = sectionList(via)
+        for (const key of receiptSectionOrder(order)) {
+            list.append(list.querySelector(`[data-section="${key}"]`))
+        }
+    }
+
+    function enableReordering(via) {
+        const list = sectionList(via)
+        const move = (row, target, after) => {
+            if (!target || row === target) return
+            list.insertBefore(row, after ? target.nextElementSibling : target)
+            if (twoCopies) via2Customized = true
+            scheduleSave()
+        }
+
+        list.addEventListener('keydown', event => {
+            const handle = event.target.closest('.receiptGrip')
+            if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
+            event.preventDefault()
+            const row = handle.closest('.receiptOption')
+            const down = event.key === 'ArrowDown'
+            move(row, down ? row.nextElementSibling : row.previousElementSibling, down)
+            handle.focus()
+        })
+
+        list.addEventListener('pointerdown', event => {
+            const handle = event.target.closest('.receiptGrip')
+            if (!handle || !event.isPrimary || event.button !== 0) return
+            event.preventDefault()
+            const row = handle.closest('.receiptOption')
+            const revision = configRevision
+            const pointer = event.pointerId
+            const drag = new AbortController()
+            let target = null
+            let after = false
+            let scrollFrame
+            const clearTarget = () => target?.classList.remove('dropBefore', 'dropAfter')
+            const track = e => {
+                if (e.pointerId !== pointer) return
+                cancelAnimationFrame(scrollFrame)
+                clearTarget()
+                target = null
+                const bounds = list.getBoundingClientRect()
+                if (e.clientX < bounds.left || e.clientX > bounds.right ||
+                    e.clientY < bounds.top - 6 || e.clientY > bounds.bottom + 6) return
+                const delta = e.clientY < 32 && bounds.top < 0 ? -8 :
+                    e.clientY > innerHeight - 32 && bounds.bottom > innerHeight ? 8 : 0
+                if (delta) scrollFrame = requestAnimationFrame(() => {
+                    window.scrollBy(0, delta)
+                    track(e)
+                })
+                // Include the gaps so dropping directly on the insertion line works.
+                const source = row.getBoundingClientRect()
+                after = e.clientY > source.bottom
+                if (!after && e.clientY >= source.top) return
+                const candidates = Array.from(list.children)
+                if (after) candidates.reverse()
+                target = candidates.find(candidate => {
+                    const rect = candidate.getBoundingClientRect()
+                    return after ? rect.top <= e.clientY : rect.bottom >= e.clientY
+                })
+                if (target !== row) target?.classList.add(after ? 'dropAfter' : 'dropBefore')
+            }
+            const finish = () => {
+                drag.abort()
+                cancelAnimationFrame(scrollFrame)
+                if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer)
+                row.classList.remove('dragging')
+                clearTarget()
+            }
+            handle.setPointerCapture(pointer)
+            row.classList.add('dragging')
+            const options = { signal: drag.signal }
+            window.addEventListener('keydown', e => { if (e.key === 'Escape') finish() }, options)
+            window.addEventListener('blur', finish, options)
+            handle.addEventListener('lostpointercapture', finish, options)
+            handle.addEventListener('pointermove', track, options)
+            handle.addEventListener('pointerup', e => {
+                if (e.pointerId !== pointer) return
+                finish()
+                if (revision === configRevision && activeVia === via) move(row, target, after)
+            }, options)
+        })
+    }
+
+    function grip(title) {
+        return `<button type="button" class="receiptGrip" aria-label="Mover ${title}" title="Arraste ou use as setas para cima e para baixo" aria-keyshortcuts="ArrowUp ArrowDown">
+            <svg class="panelIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="9" cy="5" r="1.75"/><circle cx="15" cy="5" r="1.75"/>
+                <circle cx="9" cy="12" r="1.75"/><circle cx="15" cy="12" r="1.75"/>
+                <circle cx="9" cy="19" r="1.75"/><circle cx="15" cy="19" r="1.75"/>
+            </svg>
+        </button>`
+    }
+
+    function checkbox(via, suffix, title) {
+        const id = fieldId(via, suffix)
+        return `<label class="receiptOptionLabel" for="${id}">
+            <input id="${id}" type="checkbox" class="receiptCheck" />
+            <span>${title}</span>
+        </label>`
+    }
+
     function toggle(via, suffix, title, content = '', sizes = '') {
         const id = fieldId(via, suffix)
+        const key = suffix.slice('SHOW_'.length)
+        const sortable = DEFAULTS.SECTION_ORDER.includes(key)
         return `
-            <div class="receiptOption${content ? ' receiptOptionExpandable' : ''}">
+            <div class="receiptOption${content ? ' receiptOptionExpandable' : ''}" ${sortable ? `data-section="${key}"` : ''}>
+                ${sortable ? grip(title) : ''}
                 <div class="receiptOptionRow">
-                    <label class="receiptOptionLabel" for="${id}">
-                        <input id="${id}" type="checkbox" class="receiptCheck" />
-                        <span>${title}</span>
-                    </label>
+                    ${checkbox(via, suffix, title)}
                     ${sizes}
                 </div>
                 ${content ? `<div id="${id}_CONTENT" class="receiptOptionContent" aria-hidden="true" inert><div class="receiptOptionInner"><div class="receiptOptionField">${content}</div></div></div>` : ''}
@@ -502,7 +628,7 @@
         const enabled = checked(id)
         const control = document.getElementById(id)
         if (control?.type !== 'checkbox') return
-        const option = control.closest('.receiptOption')
+        const option = control.closest('.receiptOptionRow')
         option?.querySelectorAll('.receiptSizeButton').forEach(button => { button.disabled = !enabled })
         if (!content) return
         content.classList.toggle('isOpen', enabled)
@@ -588,23 +714,28 @@
                 </div>
                 <div class="receiptOptionGroup">
                     <h3 class="receiptOptionHeading">Conteúdo da comanda</h3>
-                    <div class="receiptOptionList">
+                    <div class="receiptOptionList" id="${fieldId(via, 'SECTION_ORDER')}">
                         ${toggle(via, 'SHOW_ORDER_NUMBER', 'Número do pedido', '', sizeControl(via, 'ORDER_SIZE', 'Tamanho do número do pedido', sizes))}
-                        ${toggle(via, 'SHOW_ORDER_TIME', 'Horário do pedido')}
                         ${toggle(via, 'SHOW_CUSTOMER_NAME', 'Nome do cliente')}
                         ${toggle(via, 'SHOW_CUSTOMER_PHONE', 'Telefone')}
                         ${toggle(via, 'SHOW_ADDRESS', 'Endereço')}
-                        ${toggle(via, 'SHOW_PAYMENT', 'Pagamento')}
-                        <div class="receiptOption"><div class="receiptOptionRow"><span class="receiptOptionLabel">Itens</span>${sizeControl(via, 'ITEM_SIZE', 'Tamanho dos itens', sizes.slice(0,2))}</div></div>
-                        ${toggle(via, 'SHOW_ITEM_PRICES', 'Preços')}
-                        ${toggle(via, 'SHOW_SUBITEMS', 'Complementos')}
-                        ${toggle(via, 'SHOW_OBSERVATIONS', 'Observações')}
+                        <div class="receiptOption" data-section="ITEMS">
+                            ${grip('Itens')}
+                            <div class="receiptOptionRow"><span class="receiptOptionLabel">Itens</span>${sizeControl(via, 'ITEM_SIZE', 'Tamanho dos itens', sizes.slice(0,2))}</div>
+                            <div class="receiptItemOptions">
+                                ${checkbox(via, 'SHOW_ITEM_PRICES', 'Preços')}
+                                ${checkbox(via, 'SHOW_SUBITEMS', 'Complementos')}
+                                ${checkbox(via, 'SHOW_OBSERVATIONS', 'Observações')}
+                            </div>
+                        </div>
                         ${toggle(via, 'SHOW_TOTALS', 'Totais', '', sizeControl(via, 'TOTAL_SIZE', 'Tamanho dos totais', sizes))}
-                        ${toggle(via, 'SHOW_FOOTER', 'Texto no final', `<input id="${fieldId(via, 'FOOTER_TEXT')}" aria-label="Texto no final" maxlength="120" placeholder="Ex.: Obrigado!" />`)}
-                        ${toggle(via, 'SHOW_LOGO', 'Logo na comanda', logoControls(via), sizeControl(via, 'LOGO_SIZE', 'Tamanho do logo', [
-                            { value: 'small', label: 'Pequeno' }, { value: 'medium', label: 'Médio' }, { value: 'large', label: 'Grande' },
-                        ]))}
+                        ${toggle(via, 'SHOW_PAYMENT', 'Pagamento')}
+                        ${toggle(via, 'SHOW_FOOTER', 'Texto personalizado', `<input id="${fieldId(via, 'FOOTER_TEXT')}" aria-label="Texto personalizado" maxlength="120" placeholder="Ex.: Obrigado!" />`)}
+                        ${toggle(via, 'SHOW_ORDER_TIME', 'Horário do pedido')}
                     </div>
+                    ${toggle(via, 'SHOW_LOGO', 'Logo na comanda', logoControls(via), sizeControl(via, 'LOGO_SIZE', 'Tamanho do logo', [
+                        { value: 'small', label: 'Pequeno' }, { value: 'medium', label: 'Médio' }, { value: 'large', label: 'Grande' },
+                    ]))}
                 </div>
             </div>
         `
@@ -638,6 +769,7 @@
     }
 
     function setViaFields(config, via) {
+        setSectionOrder(via, resolvedConfigValue(config, via, 'SECTION_ORDER'))
         const resolvedTitle = resolvedConfigValue(config, via, 'TITLE')
         document.getElementById(fieldId(via, 'TITLE')).value =
             String(resolvedTitle ?? '')
@@ -670,8 +802,10 @@
 
     function copyVia1ToVia2() {
         const via1 = getViaSettings(1)
+        setSectionOrder(2, via1.SECTION_ORDER)
 
         for (const suffix of VIA_SUFFIXES) {
+            if (suffix === 'SECTION_ORDER') continue
             const element = document.getElementById(fieldId(2, suffix))
             if (!element) continue
 
@@ -818,6 +952,7 @@
         )
 
         for (const via of [1, 2]) {
+            enableReordering(via)
             document.getElementById(fieldId(via, 'TITLE'))?.addEventListener('input', () => {
                 if (via === 2) via2Customized = true
                 scheduleSave()

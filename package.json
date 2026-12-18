@@ -28,6 +28,7 @@
       "main.cjs",
       "preload.cjs",
       "index.html",
+      "receipt-order.js",
       "receipt-settings.js",
       "favicon.png",
       "favicon.ico",

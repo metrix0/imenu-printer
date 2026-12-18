@@ -1025,6 +1025,57 @@ function cashChangeOrder(observations, payment_method = 'dinheiro') {
     }
 }
 
+test('custom section order keeps item details and cash change together on all transports', async t => {
+    const { context } = main(t)
+    const data = cashChangeOrder(['Sem cebola\nTroco para: R$ 100', 'Sem gelo'])
+    Object.assign(data.order, { customer_name: 'Maria', customer_address: 'Rua Azul', customer_phone: '99999' })
+    data.subitems.push({ order_item_id: 'item-0', name: 'Bacon', quantity: 1 })
+    const config = {
+        ...driverConfig, RECEIPT_FOOTER_TEXT: 'Obrigado',
+        RECEIPT_SECTION_ORDER: ['ORDER_TIME', 'ADDRESS', 'PAYMENT', 'ITEMS', 'FOOTER',
+            'CUSTOMER_PHONE', 'ORDER_NUMBER', 'TOTALS', 'CUSTOMER_NAME'],
+    }
+    const raw = { ...config, PRINTER_RENDER_MODE: 'escpos' }
+    const windows = await context.buildReceipt(null, 'o1', config, 1, data)
+    const generic = await context.buildReceipt(null, 'o1', raw, 1, data, false)
+    const portable = await context.buildReceipt(null, 'o1', raw, 1, data, true)
+    for (const output of [windows.html, generic, decodePortableReceipt(portable).lines.map(line => line.text).join('\n')]) {
+        let offset = 0
+        for (const label of ['03/12/2026', 'Rua Azul', 'Dinheiro', 'Troco:', 'Lanche', 'Bacon',
+            'Sem cebola', 'Lanche', 'Sem gelo', 'Obrigado', '99999', 'PEDIDO #122', 'TOTAL', 'Maria']) {
+            const index = output.indexOf(label, offset)
+            assert.ok(index >= offset, `missing or misplaced ${label}`)
+            offset = index + label.length
+        }
+        assert.equal(output.match(/Troco:/g).length, 1)
+    }
+})
+
+test('each copy respects its own order, visibility and scheduled table details', async t => {
+    const { context } = main(t)
+    const data = { ...portableOrder, order: { ...portableOrder.order, is_delivery: 'mesa',
+        table_name_snapshot: 'Mesa Azul', scheduled_for: '2026-11-27T17:00:00Z' } }
+    const order = require('./receipt-order.js')()
+    const config = { RECEIPT_SECTION_ORDER: order, RECEIPT_2_SECTION_ORDER: [...order].reverse(),
+        RECEIPT_2_SHOW_ORDER_NUMBER: false, RECEIPT_2_SHOW_TOTALS: false }
+    const first = await context.buildReceipt(null, 'o1', config, 1, data, false)
+    const second = await context.buildReceipt(null, 'o1', config, 2, data, false)
+    assert.match(first, /PEDIDO #9.*AGENDADO.*Mesa Azul.*João.*Linguiça.*TOTAL.*11:51/s)
+    assert.match(second, /11:51.*Linguiça.*João.*AGENDADO.*Mesa Azul/s)
+    assert.doesNotMatch(second, /PEDIDO|TOTAL|Débito/)
+})
+
+test('invalid section orders fall back to the complete legacy layout', async t => {
+    const { context } = main(t)
+    const build = config => context.buildReceipt(null, 'o1', config, 1, portableOrder, false)
+    const legacy = await build({})
+    const keys = require('./receipt-order.js')()
+    for (const order of [null, 'ITEMS', [], keys.slice(1), [...keys.slice(1), 'ITEMS'],
+        [...keys.slice(1), 'unknown'], [...keys, 'ITEMS']]) {
+        assert.equal(await build({ RECEIPT_SECTION_ORDER: order }), legacy)
+    }
+})
+
 test('cash change moves to the payment footer in Windows, ESC/POS and portable output', async t => {
     const { context } = main(t)
     const data = cashChangeOrder(['Sem cebola\nTroco para: R$ 100', 'Troco para: R$ 100,00\nSem gelo'])
