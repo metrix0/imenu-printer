@@ -8,6 +8,10 @@ A Windows desktop app that sends [iMenu](https://www.imenuapp.com.br/) restauran
 
 *Sample order from the app's built-in receipt preview.*
 
+## Compatibility
+
+Use the current installer for Windows 10 or 11. The app supports Windows print queues and selected ESC/POS receipt printers over network, USB, or serial connections, depending on the printer and configuration. Windows 7 has a [separate legacy release](https://github.com/metrix0/imenu-printer-windows7-legacy/releases).
+
 ## How an order reaches the printer
 
 1. Sign in to the desktop app and choose the printer and receipt settings for the restaurant.
